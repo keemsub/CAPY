@@ -692,3 +692,70 @@ def test_ask_stream_endpoint_and_news_prompt(client):
     pf = client.get("/api/portfolio").json()
     user, _ = ask_prompt("삼성전자 왜 떨어졌어?", [], snap, pf, lambda c: titles)
     assert "[최근 뉴스 제목]" in user and "HBM 공급 확대" in user
+
+
+def test_gemini_busy_retries_then_backup_model(monkeypatch):
+    import httpx
+
+    from app import coach as coach_mod
+
+    monkeypatch.setattr(coach_mod.time, "sleep", lambda s: None)
+    calls = []
+
+    def handler(req):
+        model = str(req.url).split("/models/")[1].split(":")[0]
+        calls.append(model)
+        if model == "gemini-flash-latest":
+            return httpx.Response(503, json={"error": {"message": "overloaded"}})
+        return httpx.Response(
+            200, json={"candidates": [{"content": {"parts": [{"text": "예비"}]}}]}
+        )
+
+    c = GeminiClient("k", http=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert c.complete("s", "u") == "예비"
+    assert calls == ["gemini-flash-latest"] * 3 + ["gemini-flash-lite-latest"]
+    assert c.model == "gemini-flash-latest"  # 다음엔 다시 기본 모델부터
+
+
+def test_chain_llm_uses_backup():
+    from app.coach import ChainLLM
+
+    class Down:
+        name = "gemini"
+
+        def complete(self, s, u):
+            raise RuntimeError("503")
+
+        def stream(self, s, u):
+            raise RuntimeError("503")
+            yield ""
+
+    class Up:
+        name = "openai"
+
+        def complete(self, s, u):
+            return "그록"
+
+        def stream(self, s, u):
+            yield "그"
+            yield "록"
+
+    chain = ChainLLM(Down(), Up())
+    assert Coach(chain).say("s", "u", "규칙") == ("그록", "openai")
+    assert list(Coach(chain).say_stream("s", "u", "규칙")) == [
+        {"t": "그"},
+        {"t": "록"},
+        {"done": "openai"},
+    ]
+
+
+def test_make_llm_with_backup_key():
+    from app.coach import ChainLLM, OpenAICompatibleClient, make_llm
+    from app.config import Settings
+
+    llm = make_llm(Settings(llm_api_key="g", llm_backup_api_key="q"))
+    assert isinstance(llm, ChainLLM) and isinstance(llm.llms[1], OpenAICompatibleClient)
+    assert isinstance(
+        make_llm(Settings(llm_api_key="", llm_backup_api_key="q")), OpenAICompatibleClient
+    )
+    assert isinstance(make_llm(Settings(llm_api_key="g")), GeminiClient)

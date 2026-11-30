@@ -346,6 +346,10 @@ class GeminiClient:
         )
         return flash[0]
 
+    # 기본 모델이 붐비면(503·429) 잠깐 대신 쓸 무료 모델들 (위에서부터)
+    BACKUPS = ("gemini-flash-lite-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite")
+    BUSY = (429, 500, 502, 503, 504)
+
     def complete(self, system: str, user: str) -> str:
         r = self._generate(self.model, system, user)
         if r.status_code == 404:
@@ -354,9 +358,22 @@ class GeminiClient:
                 log.warning("Gemini 모델 %s 없음 → %s 로 바꿔요", self.model, better)
                 self.model = better
                 r = self._generate(self.model, system, user)
-        if r.status_code in (429, 500, 503):  # 잠깐 몰렸을 때: 한 번만 쉬었다 다시
-            time.sleep(2)
+        for wait in (1.0, 2.5):  # 잠깐 몰렸을 때: 조금씩 더 쉬었다 다시
+            if r.status_code not in self.BUSY:
+                break
+            time.sleep(wait)
             r = self._generate(self.model, system, user)
+        if r.status_code in self.BUSY:  # 그래도 붐비면 다른 무료 모델로
+            for backup in self.BACKUPS:
+                if backup == self.model:
+                    continue
+                b = self._generate(backup, system, user)
+                if b.status_code == 200:
+                    log.warning(
+                        "Gemini %s 붐빔(%s) → %s 로 답했어요", self.model, r.status_code, backup
+                    )
+                    r = b
+                    break
         r.raise_for_status()
         # 생각(thinking)에 토큰을 다 쓰거나 안전 필터에 걸리면 글이 비어 와요 → 이유를 로그로
         return self.extract_text(r.json())
@@ -432,16 +449,63 @@ class OpenAICompatibleClient:
                         yield text
 
 
+class ChainLLM:
+    """첫 번째 LLM이 실패하면 다음 LLM으로 (예: Gemini → Groq)."""
+
+    def __init__(self, *llms: LLMClient) -> None:
+        self.llms = llms
+        self.name = llms[0].name
+
+    def complete(self, system: str, user: str) -> str:
+        err: Exception | None = None
+        for llm in self.llms:
+            try:
+                text = llm.complete(system, user)
+                self.name = llm.name
+                return text
+            except Exception as e:
+                log.warning("%s 실패, 다음 AI로: %s", llm.name, e)
+                err = e
+        raise err or RuntimeError("LLM 없음")
+
+    def stream(self, system: str, user: str) -> Iterator[str]:
+        err: Exception | None = None
+        for llm in self.llms:
+            sent = False
+            try:
+                for chunk in llm.stream(system, user):
+                    sent = True
+                    self.name = llm.name
+                    yield chunk
+                if sent:
+                    return
+            except Exception as e:
+                if sent:
+                    raise
+                log.warning("%s 실패, 다음 AI로: %s", llm.name, e)
+                err = e
+        raise err or RuntimeError("LLM 없음")
+
+
 def make_llm(settings: Settings) -> LLMClient | None:
-    if not settings.llm_api_key:
+    main = _make_one(
+        settings.llm_provider, settings.llm_api_key, settings.llm_model, settings.llm_base_url
+    )
+    # 예비 AI: Groq 무료 키를 넣어 두면 Gemini가 안 될 때 대신 답해요.
+    backup = _make_one("groq", settings.llm_backup_api_key, settings.llm_backup_model, "")
+    if main and backup:
+        return ChainLLM(main, backup)
+    return main or backup
+
+
+def _make_one(provider: str, api_key: str, model: str, base_url: str) -> LLMClient | None:
+    if not api_key:
         return None
-    provider = settings.llm_provider.lower().strip()
+    provider = provider.lower().strip()
     if provider == "gemini":
-        return GeminiClient(settings.llm_api_key, settings.llm_model)
+        return GeminiClient(api_key, model)
     if provider in ("openai", "groq", "openrouter"):
-        return OpenAICompatibleClient(
-            settings.llm_api_key, settings.llm_model, settings.llm_base_url
-        )
+        return OpenAICompatibleClient(api_key, model, base_url)
     log.warning("알 수 없는 LLM_PROVIDER=%s, 규칙 코치를 써요", provider)
     return None
 

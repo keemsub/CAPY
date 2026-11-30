@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     llm_model: str = ""
     # openai 방식일 때만: 예) https://api.groq.com/openai/v1
     llm_base_url: str = ""
+    # 예비 AI (선택): Groq 무료 키. 넣어 두면 Gemini가 붐비거나 막힐 때 대신 답해요.
+    llm_backup_api_key: str = ""
+    llm_backup_model: str = ""  # 비우면 llama-3.3-70b-versatile
 
     # ---- 저장 ----
     # 익명 계정 쿠키 서명용 비밀값 (배포할 땐 Render가 자동 생성)
