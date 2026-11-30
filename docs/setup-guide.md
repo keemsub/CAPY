@@ -39,7 +39,7 @@ OpenAI 형식을 쓰는 다른 곳(OpenRouter 등)도 같은 방법으로 바꿀
 2. 오른쪽 위 **New** → **Blueprint** 를 눌러요.
 3. 저장소 목록에서 **market-weather** 를 골라요. (안 보이면 *Configure account* 에서 이 저장소 접근을 허용해 주세요.)
 4. `render.yaml`을 읽어서 설정 화면이 나와요. `LLM_API_KEY` 칸에 1번에서 받은 키를 붙여 넣어요. (비워 둬도 돼요)
-5. **Apply** 를 누르면 몇 분 뒤 `https://market-weather-xxxx.onrender.com` 주소가 생겨요.
+5. **Apply** 를 누르면 몇 분 뒤 `https://capy.onrender.com` (이름이 이미 쓰이고 있으면 `capy-xxxx.onrender.com`) 주소가 생겨요.
 
 알아 두면 좋은 점
 
@@ -51,6 +51,6 @@ OpenAI 형식을 쓰는 다른 곳(OpenRouter 등)도 같은 방법으로 바꿀
 
 1. https://neon.tech 가입 → 새 프로젝트 만들기 (지역은 Singapore 추천)
 2. **Connection string** (`postgresql://...`로 시작)을 복사해요.
-3. Render → market-weather → **Environment** → `DATABASE_URL` 에 붙여 넣고 저장해요.
+3. Render → capy → **Environment** → `DATABASE_URL` 에 붙여 넣고 저장해요.
 
 뽀모도로에서 이미 Neon을 쓰고 있다면, 같은 Neon 계정에 프로젝트를 하나 더 만들면 돼요.

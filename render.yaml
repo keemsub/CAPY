@@ -1,7 +1,7 @@
 # Render 배포 설정 (Blueprint). Render 대시보드에서 New → Blueprint 로 이 저장소를 고르면 읽혀요.
 services:
   - type: web
-    name: market-weather
+    name: capy
     runtime: docker
     plan: free
     region: singapore
