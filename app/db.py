@@ -4,6 +4,7 @@
 처음 실행할 때 표가 없으면 자동으로 만들어요.
 """
 
+import threading
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from functools import lru_cache
@@ -81,8 +82,11 @@ def normalize_url(url: str) -> str:
     return url
 
 
+_engine_lock = threading.Lock()
+
+
 @lru_cache
-def get_engine() -> Engine:
+def _make_engine() -> Engine:
     url = normalize_url(get_settings().database_url)
     kwargs = (
         {"connect_args": {"check_same_thread": False}}
@@ -93,6 +97,15 @@ def get_engine() -> Engine:
     Base.metadata.create_all(engine)
     _add_missing_columns(engine)
     return engine
+
+
+def get_engine() -> Engine:
+    # 첫 요청 몇 개가 동시에 들어와도 표를 한 번만 만들도록 줄을 세워요.
+    with _engine_lock:
+        return _make_engine()
+
+
+get_engine.cache_clear = _make_engine.cache_clear  # 테스트에서 DB를 새로 만들 때 써요
 
 
 def _add_missing_columns(engine: Engine) -> None:

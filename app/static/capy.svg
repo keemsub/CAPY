@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="캐피">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3ddc97"/><stop offset="1" stop-color="#0fa3a3"/>
+    </linearGradient>
+    <linearGradient id="fur" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#c88a58"/><stop offset="1" stop-color="#a86b3f"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="30" fill="url(#bg)"/>
+  <!-- 귀 (작고 높게) -->
+  <ellipse cx="33" cy="47" rx="7.5" ry="6.5" fill="#7d4c2a"/>
+  <ellipse cx="95" cy="47" rx="7.5" ry="6.5" fill="#7d4c2a"/>
+  <!-- 얼굴 (넓적하고 네모난 카피바라 머리) -->
+  <rect x="20" y="46" width="88" height="68" rx="26" fill="url(#fur)"/>
+  <!-- 큰 콧등 -->
+  <rect x="31" y="70" width="66" height="40" rx="19" fill="#9b5f34"/>
+  <!-- 눈 -->
+  <circle cx="41" cy="62" r="4" fill="#24150b"/><circle cx="42.3" cy="60.8" r="1.3" fill="#fff"/>
+  <circle cx="87" cy="62" r="4" fill="#24150b"/><circle cx="88.3" cy="60.8" r="1.3" fill="#fff"/>
+  <!-- 볼 -->
+  <ellipse cx="28" cy="78" rx="5.5" ry="3.4" fill="#ff8f8f" opacity=".4"/>
+  <ellipse cx="100" cy="78" rx="5.5" ry="3.4" fill="#ff8f8f" opacity=".4"/>
+  <!-- 코·입 -->
+  <path d="M52 80 q3 -3 6 0 M70 80 q3 -3 6 0" fill="none" stroke="#3b2213" stroke-width="3" stroke-linecap="round"/>
+  <path d="M64 86 V93 M57 96 Q64 100 71 96" fill="none" stroke="#3b2213" stroke-width="2.4" stroke-linecap="round"/>
+  <!-- 머리 위 동전 (오르는 화살표) -->
+  <circle cx="64" cy="31" r="15" fill="#ffd43b" stroke="#f59f00" stroke-width="3"/>
+  <path d="M56 35 L62 29 L66 32 L72 25" fill="none" stroke="#c76b00" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M67 24.5 H72.5 V30" fill="none" stroke="#c76b00" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
