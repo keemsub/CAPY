@@ -153,7 +153,6 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 .wallet-sub { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px; }
 .wallet-sub div { background: rgba(255,255,255,.18); border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
 .wallet-sub span { font-size: 12px; opacity: .85; }
-.ghost-btn { display: block; margin: 22px auto 0; color: var(--sub); font-size: 14px; text-decoration: underline; padding: 8px; }
 .fine { color: var(--sub); font-size: 12px; text-align: center; margin: 8px 16px 20px; }
 
 /* ---------- 탭바 ---------- */
@@ -342,3 +341,30 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 @keyframes ping { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--c) 70%, transparent); } 100% { box-shadow: 0 0 0 10px transparent; } }
 .chart-foot .avg-note { flex-basis: 100%; }
 .chart-foot .avg-note:first-of-type { margin-top: 2px; }
+
+/* ---------- 모의투자 ---------- */
+.wallet-head { position: relative; overflow: hidden; }
+.wallet-head::after { /* 연습용 계좌 느낌의 줄무늬 */
+  content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .07;
+  background: repeating-linear-gradient(135deg, #fff 0 2px, transparent 2px 14px);
+}
+.wallet-head > * { position: relative; z-index: 1; }
+.sim-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.sim-badge { background: #ffd34d; color: #3a2a00; font-weight: 800; font-size: 12.5px; padding: 5px 10px; border-radius: 999px; letter-spacing: -.01em; }
+.sim-reset { background: rgba(255,255,255,.95); color: #2b2f86; font-weight: 800; font-size: 13.5px; padding: 8px 14px; border-radius: 999px; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+.sim-reset:active { transform: scale(.97); }
+.sim-round { font-size: 13px; opacity: .9; margin-bottom: 14px; }
+.sim-round b { font-weight: 800; }
+.reset-body { padding: 4px 18px 0; }
+.reset-body h3 { margin: 0; font-size: 20px; }
+.reset-body > p { color: var(--sub); font-size: 14px; margin: 6px 0 14px; }
+.amount-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.amount-grid button { background: var(--card); border: 1.5px solid var(--line); border-radius: 14px; padding: 11px 2px; font-weight: 800; font-size: 13px; white-space: nowrap; letter-spacing: -.03em; display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 58px; justify-content: center; }
+.amount-grid button small { font-weight: 500; font-size: 10.5px; color: var(--sub); }
+.amount-grid button.active { border-color: #ffd34d; background: color-mix(in srgb, #ffd34d 14%, var(--card)); }
+.amount-custom { display: flex; align-items: center; gap: 8px; margin-top: 12px; color: var(--sub); font-size: 14px; }
+.amount-custom input { flex: 1; min-width: 0; background: var(--card); border: 1.5px solid var(--line); border-radius: 12px; color: var(--ink); font-size: 16px; padding: 10px 12px; text-align: right; }
+.amount-custom span { color: var(--ink); }
+.reset-warn { margin-top: 14px; background: color-mix(in srgb, #ffb020 12%, var(--card)); color: #ffcf7a; font-size: 13px; padding: 10px 12px; border-radius: 12px; }
+#reset-sheet .order-error, #reset-sheet .primary-btn { margin-left: 0; margin-right: 0; width: 100%; }
+#reset-go { background: linear-gradient(135deg, #3b6cff, #6a4bff); }

@@ -759,3 +759,44 @@ def test_make_llm_with_backup_key():
         make_llm(Settings(llm_api_key="", llm_backup_api_key="q")), OpenAICompatibleClient
     )
     assert isinstance(make_llm(Settings(llm_api_key="g")), GeminiClient)
+
+
+def test_reset_with_custom_amount(client):
+    p = client.get("/api/portfolio").json()
+    assert (
+        p["start"] == 10_000_000
+        and p["started_at"]
+        and p["start_range"] == [1_000_000, 1_000_000_000]
+    )
+    client.post("/api/trade", json={"code": "005930", "side": "buy", "qty": 1})
+    r = client.post("/api/reset", json={"amount": 300_000_000})
+    assert r.json() == {"ok": True, "start": 300_000_000}
+    p = client.get("/api/portfolio").json()
+    assert p["cash"] == p["total"] == p["start"] == 300_000_000 and p["trades"] == []
+    assert p["return_pct"] == 0
+    # 금액 없이 다시 시작하면 지금 시작 금액 그대로
+    assert client.post("/api/reset").json()["start"] == 300_000_000
+    assert client.post("/api/reset", json={"amount": 999}).status_code == 422
+    assert client.post("/api/reset", json={"amount": 2_000_000_000}).status_code == 422
+
+
+def test_old_accounts_table_gets_new_columns(tmp_path, monkeypatch):
+    import sqlite3
+
+    path = tmp_path / "old.db"
+    con = sqlite3.connect(path)
+    con.execute("CREATE TABLE accounts (id INTEGER PRIMARY KEY, cash FLOAT, created_at DATETIME)")
+    con.execute("INSERT INTO accounts (cash, created_at) VALUES (123, '2026-11-27 00:00:00')")
+    con.commit()
+    con.close()
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{path}")
+    from app import config, db
+
+    config.get_settings.cache_clear()
+    db.get_engine.cache_clear()
+    db._sessionmaker.cache_clear()
+    db.get_engine()
+    cols = [r[1] for r in sqlite3.connect(path).execute("PRAGMA table_info(accounts)")]
+    assert "start_cash" in cols and "started_at" in cols
+    db.get_engine.cache_clear()
+    db._sessionmaker.cache_clear()
