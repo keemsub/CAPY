@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
+from app.auth import router as auth_router
 from app.coach import Coach, find_facts, make_llm, rule_comment
 from app.config import get_settings
 from app.db import Account, Trade, get_db
@@ -47,6 +48,7 @@ app.add_middleware(
     same_site="lax",
     max_age=60 * 60 * 24 * 365,
 )
+app.include_router(auth_router)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=BASE_DIR / "templates")
 

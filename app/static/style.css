@@ -368,3 +368,20 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 .reset-warn { margin-top: 14px; background: color-mix(in srgb, #ffb020 12%, var(--card)); color: #ffcf7a; font-size: 13px; padding: 10px 12px; border-radius: 12px; }
 #reset-sheet .order-error, #reset-sheet .primary-btn { margin-left: 0; margin-right: 0; width: 100%; }
 #reset-go { background: linear-gradient(135deg, #3b6cff, #6a4bff); }
+
+/* ---------- 로그인 ---------- */
+.login-card { margin: 14px 16px 0; background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 14px 16px; }
+.login-card .lc-title { font-weight: 800; font-size: 15px; }
+.login-card .lc-sub { color: var(--sub); font-size: 13px; margin-top: 3px; line-height: 1.5; }
+.login-btns { display: grid; gap: 8px; margin-top: 12px; }
+.login-btn { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px; border-radius: 12px; font-weight: 800; font-size: 15px; text-decoration: none; }
+.login-btn.kakao { background: #fee500; color: #191600; }
+.login-btn.google { background: #fff; color: #1f1f1f; }
+.login-btn .lg { width: 18px; height: 18px; display: inline-grid; place-items: center; font-size: 15px; }
+.login-card.me { display: flex; align-items: center; gap: 12px; }
+.login-card.me .face { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-size: 20px; background: var(--card2); flex: none; }
+.login-card.me .who { flex: 1; min-width: 0; }
+.login-card.me .who b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.login-card.me .who small { color: var(--sub); font-size: 12.5px; }
+.login-card .lc-links { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.login-card .lc-links button { color: var(--sub); font-size: 12.5px; text-decoration: underline; padding: 2px; }
