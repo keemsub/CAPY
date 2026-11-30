@@ -1,12 +1,13 @@
 """서버의 시작점. `uv run uvicorn app.main:app --reload` 로 실행합니다."""
 
+import json
 import time
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
@@ -17,7 +18,7 @@ from app.coach import Coach, find_facts, make_llm, rule_comment
 from app.config import get_settings
 from app.db import Account, Trade, get_db
 from app.history import History
-from app.insights import ask, weekly_report
+from app.insights import ASK_SYSTEM, ask_prompt, weekly_report
 from app.market import (
     MARKETS,
     SECTOR_OF,
@@ -30,6 +31,7 @@ from app.market import (
     forecast,
     search,
 )
+from app.news import News
 from app.portfolio import TradeError, execute, summary, trades_of
 
 BASE_DIR = Path(__file__).parent
@@ -212,8 +214,29 @@ def ask_coach(body: AskIn, db: DB, me: Me, market: Market):
     snap = market.snapshot()
     pf = summary(me, trades_of(db, me), snap["stocks"], get_settings().starting_cash)
     history = [h.model_dump() for h in body.history]
-    text, source = ask(get_coach(), body.question.strip(), history, snap, pf)
+    user, fallback = ask_prompt(body.question.strip(), history, snap, pf, get_news().titles)
+    text, source = get_coach().say(ASK_SYSTEM, user, fallback)
     return {"text": text, "source": source}
+
+
+@app.post("/api/ask/stream")
+def ask_coach_stream(body: AskIn, db: DB, me: Me, market: Market):
+    """답을 만들어지는 대로 한 줄씩(JSON) 보내요: {"t": 글} ... {"done": 출처}"""
+    snap = market.snapshot()
+    pf = summary(me, trades_of(db, me), snap["stocks"], get_settings().starting_cash)
+    history = [h.model_dump() for h in body.history]
+    user, fallback = ask_prompt(body.question.strip(), history, snap, pf, get_news().titles)
+    events = get_coach().say_stream(ASK_SYSTEM, user, fallback)
+    return StreamingResponse(
+        (json.dumps(e, ensure_ascii=False) + "\n" for e in events),
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@lru_cache
+def get_news() -> News:
+    return News(enabled=get_settings().market_source != "demo")
 
 
 @app.get("/api/report")

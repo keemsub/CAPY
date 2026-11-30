@@ -9,9 +9,11 @@ LLM 공급자를 바꾸고 싶으면 LLMClient 모양(complete 함수 하나)만
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
@@ -207,6 +209,21 @@ class LLMClient(Protocol):
     name: str
 
     def complete(self, system: str, user: str) -> str: ...
+    def stream(self, system: str, user: str) -> Iterator[str]: ...
+
+
+def _sse(lines: Iterator[str]) -> Iterator[dict]:
+    """'data: {...}' 줄을 JSON으로 (스트리밍 응답 읽기)."""
+    for line in lines:
+        if not line.startswith("data:"):
+            continue
+        body = line[5:].strip()
+        if not body or body == "[DONE]":
+            continue
+        try:
+            yield json.loads(body)
+        except ValueError:
+            continue
 
 
 class GeminiClient:
@@ -221,21 +238,77 @@ class GeminiClient:
     BASE = "https://generativelanguage.googleapis.com/v1beta"
     SKIP = ("image", "tts", "audio", "live", "embed", "vision", "thinking", "exp", "learnlm")
 
+    # 답하기 전 '생각'을 줄여 빠르게: 모델 세대마다 설정 이름이 달라서 차례로 시도해요.
+    THINKING: tuple[dict | None, ...] = (
+        {"thinkingBudget": 0},  # Gemini 2.5
+        {"thinkingLevel": "minimal"},  # Gemini 3 flash
+        {"thinkingLevel": "low"},
+        None,  # 설정 없이
+    )
+
     def __init__(self, api_key: str, model: str = "", http: httpx.Client | None = None) -> None:
         self.api_key = api_key
         self.model = (model or self.DEFAULT_MODEL).removeprefix("models/")
         self.http = http or httpx.Client(timeout=30.0)
+        self._thinking = 0  # THINKING 중 지금 쓰는 칸
+
+    def _body(self, system: str, user: str) -> dict:
+        config: dict = {"temperature": 0.7, "maxOutputTokens": 8192}
+        thinking = self.THINKING[self._thinking]
+        if thinking:
+            config["thinkingConfig"] = thinking
+        return {
+            "system_instruction": {"parts": [{"text": system}]},
+            "contents": [{"role": "user", "parts": [{"text": user}]}],
+            "generationConfig": config,
+        }
+
+    def _thinking_rejected(self, r: httpx.Response) -> bool:
+        """이 모델이 생각 설정을 모른다고(400) 하면 다음 설정으로 바꿔요."""
+        if r.status_code != 400 or self._thinking >= len(self.THINKING) - 1:
+            return False
+        if "think" not in r.text.lower():
+            return False
+        self._thinking += 1
+        log.info("Gemini 생각 설정 바꿈 → %s", self.THINKING[self._thinking])
+        return True
 
     def _generate(self, model: str, system: str, user: str) -> httpx.Response:
-        return self.http.post(
-            f"{self.BASE}/models/{model}:generateContent",
-            headers={"x-goog-api-key": self.api_key},
-            json={
-                "system_instruction": {"parts": [{"text": system}]},
-                "contents": [{"role": "user", "parts": [{"text": user}]}],
-                "generationConfig": {"temperature": 0.8, "maxOutputTokens": 8192},
-            },
-        )
+        while True:
+            r = self.http.post(
+                f"{self.BASE}/models/{model}:generateContent",
+                headers={"x-goog-api-key": self.api_key},
+                json=self._body(system, user),
+            )
+            if not self._thinking_rejected(r):
+                return r
+
+    def stream(self, system: str, user: str) -> Iterator[str]:
+        """답을 만들어지는 대로 조금씩 받아요. 안 되면 한 번에 받아서 넘겨요."""
+        while True:
+            with self.http.stream(
+                "POST",
+                f"{self.BASE}/models/{self.model}:streamGenerateContent",
+                params={"alt": "sse"},
+                headers={"x-goog-api-key": self.api_key},
+                json=self._body(system, user),
+            ) as r:
+                if r.status_code == 200:
+                    got = False
+                    for data in _sse(r.iter_lines()):
+                        for c in (data.get("candidates") or [])[:1]:
+                            for part in (c.get("content") or {}).get("parts", []):
+                                if part.get("text") and not part.get("thought"):
+                                    got = True
+                                    yield part["text"]
+                    if got:
+                        return
+                    break
+                r.read()
+                if self._thinking_rejected(r):
+                    continue
+                break
+        yield self.complete(system, user)  # 404(모델 바뀜)·429 등은 기존 방식으로
 
     def available_models(self) -> list[str]:
         r = self.http.get(
@@ -335,6 +408,29 @@ class OpenAICompatibleClient:
         r.raise_for_status()
         return (r.json()["choices"][0]["message"]["content"] or "").strip()
 
+    def stream(self, system: str, user: str) -> Iterator[str]:
+        with self.http.stream(
+            "POST",
+            f"{self.base_url}/chat/completions",
+            headers={"Authorization": f"Bearer {self.api_key}"},
+            json={
+                "model": self.model,
+                "temperature": 0.7,
+                "max_tokens": 800,
+                "stream": True,
+                "messages": [
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": user},
+                ],
+            },
+        ) as r:
+            r.raise_for_status()
+            for data in _sse(r.iter_lines()):
+                for c in (data.get("choices") or [])[:1]:
+                    text = (c.get("delta") or {}).get("content")
+                    if text:
+                        yield text
+
 
 def make_llm(settings: Settings) -> LLMClient | None:
     if not settings.llm_api_key:
@@ -379,3 +475,26 @@ class Coach:
         except Exception as e:  # 한도 초과, 네트워크 오류 등
             log.warning("LLM 실패, 규칙 문장으로 대체: %s", e)
         return fallback, "rule"
+
+    def say_stream(
+        self, system: str, user: str, fallback: str, limit: int = 1500
+    ) -> Iterator[dict]:
+        """say와 같지만 글자를 받는 대로 흘려보내요: {"t": 글} ... 마지막 {"done": 출처}."""
+        sent = 0
+        if self.llm:
+            try:
+                for chunk in self.llm.stream(system, user):
+                    chunk = chunk[: max(0, limit - sent)]
+                    if chunk:
+                        sent += len(chunk)
+                        yield {"t": chunk}
+                if sent:
+                    yield {"done": self.llm.name}
+                    return
+            except Exception as e:
+                log.warning("LLM 스트리밍 실패: %s", e)
+                if sent:  # 중간까지 보냈으면 거기서 마무리
+                    yield {"done": self.llm.name}
+                    return
+        yield {"t": fallback}
+        yield {"done": "rule"}

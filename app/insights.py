@@ -19,6 +19,14 @@ from app.market import MARKETS, SECTOR_OF, STOCKS, Quote, forecast, weather_for
 # ---------------------------------------------------------------------------
 
 
+def eun(word: str) -> str:
+    """받침이 있으면 '은', 없으면 '는' (영어·숫자로 끝나면 읽는 소리로 대충 맞춰요)."""
+    ch = word.strip()[-1:] or "가"
+    if "가" <= ch <= "힣":
+        return "은" if (ord(ch) - 0xAC00) % 28 else "는"
+    return "은" if ch.lower() in "lmn0136789" else "는"
+
+
 def _fmt_price(q: Quote) -> str:
     return f"${q.price:,.2f}" if q.currency == "USD" else f"{q.price:,.0f}원"
 
@@ -101,9 +109,11 @@ def stock_brief(code: str, snap: dict, pf: dict) -> str:
 ASK_SYSTEM = (
     "당신은 주식 모의투자 앱의 코치 '구름이'예요. 시장을 날씨에 빗대어 쉽게 설명해요. "
     "아래 '지금 시장', '내 지갑', '물어본 종목' 자료만 근거로 초보자에게 3~5문장으로 답해요. "
-    "존댓말, 이모지는 1개까지. 자료에 뉴스나 공시는 없으니, 오르내린 '이유'를 물으면 "
-    "업종 전체 흐름인지 그 종목만의 움직임인지 자료로 구분해 주고, 정확한 이유는 뉴스·공시를 "
-    "확인해 보라고 안내해요. 숫자나 뉴스를 지어내지 말고, "
+    "존댓말, 이모지는 1개까지. 질문에 바로 답하는 문장으로 시작하고, 자료의 숫자를 "
+    "한두 개 콕 집어 근거로 써요. 오르내린 '이유'를 물으면 먼저 업종 전체 흐름인지 그 종목만의 "
+    "움직임인지 자료로 구분하고, '최근 뉴스 제목'이 있으면 관련 있어 보이는 제목을 "
+    "'~라는 뉴스가 있었어요'처럼 가능성으로만 소개해요. 뉴스 제목이 없으면 뉴스·공시를 "
+    "확인해 보라고 안내해요. 자료에 없는 숫자나 뉴스를 지어내지 말고, "
     "사라·팔라는 권유나 가격 예측은 하지 마세요. "
     "투자 공부와 습관에 대한 일반 질문에는 쉬운 예를 들어 답해요."
 )
@@ -150,7 +160,10 @@ def rule_answer(question: str, codes: list[str], snap: dict, pf: dict) -> str:
                 else f"{sec.name} 업종은 {s['weather']['label']}({s['change_pct']:+.2f}%)인데 "
                 "혼자 반대로 움직였어요. 이 종목만의 소식이 있었을 수 있어요."
             )
-            out.append(f"{q.name}은 오늘 {q.change_pct:+.2f}%로 {w.emoji} {w.label}이에요. {why}")
+            out.append(
+                f"{q.name}{eun(q.name)} 오늘 {q.change_pct:+.2f}%로 "
+                f"{w.emoji} {w.label}{'이에요' if eun(w.label) == '은' else '예요'}. {why}"
+            )
         out.append("정확한 이유는 뉴스나 공시에서 확인해 보세요.")
         return " ".join(out)
     for keys, answer in GLOSSARY:
@@ -173,12 +186,28 @@ def rule_answer(question: str, codes: list[str], snap: dict, pf: dict) -> str:
     )
 
 
-def ask(coach: Coach, question: str, history: list[dict], snap: dict, pf: dict) -> tuple[str, str]:
+def ask(
+    coach: Coach, question: str, history: list[dict], snap: dict, pf: dict, news=None
+) -> tuple[str, str]:
+    user, fallback = ask_prompt(question, history, snap, pf, news)
+    return coach.say(ASK_SYSTEM, user, fallback)
+
+
+def ask_prompt(
+    question: str, history: list[dict], snap: dict, pf: dict, news=None
+) -> tuple[str, str]:
+    """LLM에게 줄 자료(user)와 LLM이 안 될 때 쓸 규칙 답(fallback)."""
     asked = find_stocks(question)
     # 앞선 대화에 나온 종목도 LLM에게 자료로 줘요 ("그럼 그 종목은?" 같은 질문용)
     recent = find_stocks(" ".join(h.get("text", "") for h in history[-2:]))
     codes = list(dict.fromkeys(asked + recent))[:5]
     stock_lines = "\n".join(filter(None, (stock_brief(c, snap, pf) for c in codes)))
+    # 물어본 종목(최대 2개)의 최근 뉴스 제목: news(code) -> 제목 목록
+    news_lines = []
+    for c in (asked or codes)[:2]:
+        titles = news(c) if news else []
+        if titles:
+            news_lines.append(f"{STOCKS[c].name}: " + " / ".join(titles[:5]))
     convo = "\n".join(
         f"{'나' if h.get('role') == 'user' else '구름이'}: {h.get('text', '')[:300]}"
         for h in history[-6:]
@@ -186,10 +215,11 @@ def ask(coach: Coach, question: str, history: list[dict], snap: dict, pf: dict) 
     user = (
         f"[지금 시장]\n{market_brief(snap)}\n\n[내 지갑]\n{portfolio_brief(pf)}\n\n"
         f"[물어본 종목]\n{stock_lines or '없음'}\n\n"
+        + ("[최근 뉴스 제목]\n" + "\n".join(news_lines) + "\n\n" if news_lines else "")
         + (f"[앞선 대화]\n{convo}\n\n" if convo else "")
         + f"[질문]\n{question}"
     )
-    return coach.say(ASK_SYSTEM, user, rule_answer(question, asked, snap, pf))
+    return user, rule_answer(question, asked, snap, pf)
 
 
 # ---------------------------------------------------------------------------
