@@ -31,6 +31,14 @@
 
 OpenAI 형식을 쓰는 다른 곳(OpenRouter 등)도 같은 방법으로 바꿀 수 있어요.
 
+### Gemini가 자주 붐빌 때 (503): 예비 AI 붙이기 (선택)
+
+Gemini 무료 모델은 사람이 몰리면 잠깐 `503 Service Unavailable`을 돌려줘요. 앱은 먼저 몇 초 쉬었다가 다시 묻고, 그래도 안 되면 다른 무료 Gemini 모델(flash-lite 등)로 물어봐요.
+그래도 불안하면 Groq 무료 키를 **예비**로 넣어 두세요. Gemini는 그대로 쓰고, 안 될 때만 Groq가 답해요.
+
+1. https://console.groq.com 가입 → **API Keys** → **Create API Key**
+2. Render → capy → **Environment** → `LLM_BACKUP_API_KEY` 에 키를 넣고 저장 (다른 값은 그대로)
+
 ---
 
 ## 2. Render에 무료로 올리기

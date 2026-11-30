@@ -36,7 +36,7 @@ from app.portfolio import TradeError, execute, summary, trades_of
 
 BASE_DIR = Path(__file__).parent
 
-app = FastAPI(title="시장 날씨")
+app = FastAPI(title="캐피 모의투자")
 settings = get_settings()
 # 익명 계정 번호를 서명된 쿠키에 저장해요 (1년 유지). 로그인 없이 바로 시작!
 app.add_middleware(
