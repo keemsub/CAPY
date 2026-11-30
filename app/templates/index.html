@@ -67,7 +67,7 @@
     <section id="view-chat" class="view">
       <header class="chat-head">
         <div class="chat-face">☁️</div>
-        <div><h2>구름이에게 물어보기</h2><p id="chat-mode">시세와 내 지갑을 보고 답해 줘요</p></div>
+        <div><h2>구름이에게 물어보기</h2><p id="chat-mode">시세와 내 모의투자 계좌를 보고 답해 줘요</p></div>
         <button class="chat-clear" id="chat-clear">새 대화</button>
       </header>
       <div class="chat-list" id="chat-list"></div>
@@ -78,10 +78,15 @@
       </form>
     </section>
 
-    <!-- 내 지갑 -->
+    <!-- 모의투자 (가상 계좌) -->
     <section id="view-wallet" class="view">
       <header class="wallet-head">
-        <div class="wallet-label">총자산 <small id="w-live"></small></div>
+        <div class="sim-top">
+          <span class="sim-badge">🎮 모의투자 중</span>
+          <button class="sim-reset" id="reset-open">↻ 새로 시작</button>
+        </div>
+        <div class="sim-round" id="sim-round">가상 머니로 연습하는 계좌예요</div>
+        <div class="wallet-label">가상 계좌 총자산 <small id="w-live"></small></div>
         <div class="wallet-total" id="w-total">-</div>
         <div class="wallet-return" id="w-return">-</div>
         <div class="wallet-sub">
@@ -102,15 +107,14 @@
       <div id="holdings" class="list"></div>
       <h2 class="section-title">매매 일지 <small>코치 구름이의 한마디</small></h2>
       <div id="journal" class="list"></div>
-      <button class="ghost-btn" id="reset-btn">처음부터 다시 (1,000만 원으로)</button>
-      <p class="fine">모의투자예요. 실제 돈이 오가지 않고, 투자 권유가 아니에요.</p>
+      <p class="fine">🎮 가상 머니로 하는 모의투자예요. 실제 돈이 오가지 않고, 투자 권유가 아니에요.</p>
     </section>
   </main>
 
   <nav class="tabbar">
     <button class="tab active" data-view="weather"><span>🌤️</span>날씨</button>
     <button class="tab" data-view="chat"><span>💬</span>구름이</button>
-    <button class="tab" data-view="wallet"><span>👛</span>내 지갑</button>
+    <button class="tab" data-view="wallet"><span>🎮</span>모의투자</button>
   </nav>
 
   <!-- 업종 시트 -->
@@ -154,6 +158,34 @@
       <div class="order-info" id="order-info"></div>
       <div class="order-error" id="order-error"></div>
       <button class="primary-btn" id="order-btn">주문하기</button>
+    </div>
+  </div>
+
+  <!-- 새 모의투자 시작 시트 -->
+  <div class="sheet-wrap hidden" id="reset-sheet">
+    <div class="sheet">
+      <div class="sheet-grip"></div>
+      <div class="reset-body">
+        <h3>🎮 새 모의투자 시작</h3>
+        <p>얼마로 연습해 볼까요? 가상 머니라 실제 돈은 들지 않아요.</p>
+        <div class="amount-grid" id="amount-grid">
+          <button data-a="1000000">100만 원<small>용돈 연습</small></button>
+          <button data-a="5000000">500만 원<small>소액 투자</small></button>
+          <button data-a="10000000">1,000만 원<small>기본</small></button>
+          <button data-a="30000000">3,000만 원</button>
+          <button data-a="50000000">5,000만 원</button>
+          <button data-a="100000000">1억 원</button>
+          <button data-a="300000000">3억 원</button>
+          <button data-a="1000000000">10억 원<small>큰손 체험</small></button>
+        </div>
+        <label class="amount-custom">직접 입력
+          <input id="amount-input" type="number" inputmode="numeric" min="100" max="100000" placeholder="예) 2000">
+          <span>만 원</span>
+        </label>
+        <div class="reset-warn">⚠️ 지금 보유 종목과 매매 기록이 모두 지워지고 새로 시작해요.</div>
+        <div class="order-error" id="reset-error"></div>
+        <button class="primary-btn" id="reset-go">새로 시작하기</button>
+      </div>
     </div>
   </div>
 

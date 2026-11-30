@@ -2,6 +2,7 @@
 
 import json
 import time
+from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
@@ -77,7 +78,8 @@ def current_account(request: Request, db: DB) -> Account:
     acc_id = request.session.get("account_id")
     acc = db.get(Account, acc_id) if acc_id else None
     if acc is None:
-        acc = Account(cash=get_settings().starting_cash)
+        start = get_settings().starting_cash
+        acc = Account(cash=start, start_cash=start, started_at=datetime.now(UTC))
         db.add(acc)
         db.commit()
         request.session["account_id"] = acc.id
@@ -85,6 +87,13 @@ def current_account(request: Request, db: DB) -> Account:
 
 
 Me = Annotated[Account, Depends(current_account)]
+
+# 모의투자 시작 금액: 100만 원 ~ 10억 원
+MIN_START, MAX_START = 1_000_000, 1_000_000_000
+
+
+def start_of(acc: Account) -> int:
+    return acc.start_cash or get_settings().starting_cash
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -128,9 +137,17 @@ def history(code: str, market: Market, range: str = "1y"):  # noqa: A002
 
 @app.get("/api/portfolio")
 def portfolio(db: DB, me: Me, market: Market):
-    snap = market.snapshot()
-    data = summary(me, trades_of(db, me), snap["stocks"], get_settings().starting_cash)
+    return portfolio_data(db, me, market.snapshot())
+
+
+def portfolio_data(db: Session, me: Account, snap: dict) -> dict:
+    data = summary(me, trades_of(db, me), snap["stocks"], start_of(me))
     data["coach_mode"] = get_coach().llm.name if get_coach().llm else "rule"
+    started = me.started_at or me.created_at
+    if started.tzinfo is None:  # SQLite는 시간대 정보를 빼고 저장해요 (UTC)
+        started = started.replace(tzinfo=UTC)
+    data["started_at"] = started.isoformat()
+    data["start_range"] = [MIN_START, MAX_START]
     return data
 
 
@@ -157,8 +174,7 @@ def trade(body: TradeIn, db: DB, me: Me, market: Market):
     t.coach, t.coach_source = rule_comment(facts), "rule"
     db.commit()
 
-    data = summary(me, trades_of(db, me), snap["stocks"], get_settings().starting_cash)
-    data["coach_mode"] = get_coach().llm.name if get_coach().llm else "rule"
+    data = portfolio_data(db, me, snap)
     return {
         "trade": {"id": t.id, "name": t.name, "side": t.side, "qty": t.qty, "price": t.price},
         "fx": snap["fx"],
@@ -175,7 +191,7 @@ def _coach_inputs(t: Trade, db: Session, me: Account, snap: dict) -> tuple[list,
         (s["change_pct"] for s in fc["sectors"] if sector and s["id"] == sector.id), None
     )
     facts = find_facts(t, history, snap["stocks"], me.cash, sector_pct)
-    pf = summary(me, history, snap["stocks"], get_settings().starting_cash)
+    pf = summary(me, history, snap["stocks"], start_of(me))
     line = (
         f"총자산 {pf['total']:,}원 (수익률 {pf['return_pct']:+.2f}%), "
         f"현금 {pf['cash']:,}원, 보유 {len(pf['holdings'])}종목"
@@ -212,7 +228,7 @@ class AskIn(BaseModel):
 @app.post("/api/ask")
 def ask_coach(body: AskIn, db: DB, me: Me, market: Market):
     snap = market.snapshot()
-    pf = summary(me, trades_of(db, me), snap["stocks"], get_settings().starting_cash)
+    pf = summary(me, trades_of(db, me), snap["stocks"], start_of(me))
     history = [h.model_dump() for h in body.history]
     user, fallback = ask_prompt(body.question.strip(), history, snap, pf, get_news().titles)
     text, source = get_coach().say(ASK_SYSTEM, user, fallback)
@@ -223,7 +239,7 @@ def ask_coach(body: AskIn, db: DB, me: Me, market: Market):
 def ask_coach_stream(body: AskIn, db: DB, me: Me, market: Market):
     """답을 만들어지는 대로 한 줄씩(JSON) 보내요: {"t": 글} ... {"done": 출처}"""
     snap = market.snapshot()
-    pf = summary(me, trades_of(db, me), snap["stocks"], get_settings().starting_cash)
+    pf = summary(me, trades_of(db, me), snap["stocks"], start_of(me))
     history = [h.model_dump() for h in body.history]
     user, fallback = ask_prompt(body.question.strip(), history, snap, pf, get_news().titles)
     events = get_coach().say_stream(ASK_SYSTEM, user, fallback)
@@ -247,7 +263,7 @@ def report(db: DB, me: Me, market: Market):
     cached = _report_cache.get(me.id)
     if cached and cached[0] == key and time.monotonic() - cached[1] < 1800:
         return cached[2]
-    pf = summary(me, trades, snap["stocks"], get_settings().starting_cash)
+    pf = summary(me, trades, snap["stocks"], start_of(me))
     data = weekly_report(get_coach(), trades, pf)
     if data["source"] != "rule":  # AI 리포트는 매매가 없으면 30분 동안 재사용 (무료 한도 아끼기)
         _report_cache[me.id] = (key, time.monotonic(), data)
@@ -257,9 +273,18 @@ def report(db: DB, me: Me, market: Market):
 _report_cache: dict[int, tuple[tuple, float, dict]] = {}
 
 
+class ResetIn(BaseModel):
+    amount: int | None = Field(default=None, ge=MIN_START, le=MAX_START)
+
+
 @app.post("/api/reset")
-def reset(db: DB, me: Me):
+def reset(db: DB, me: Me, body: ResetIn | None = None):
+    """모든 매매 기록을 지우고, 고른 금액(없으면 지금 시작 금액)으로 새로 시작해요."""
+    amount = (body.amount if body else None) or start_of(me)
     db.query(Trade).filter(Trade.account_id == me.id).delete()
-    me.cash = get_settings().starting_cash
+    me.cash = amount
+    me.start_cash = amount
+    me.started_at = datetime.now(UTC)
     db.commit()
-    return {"ok": True}
+    _report_cache.pop(me.id, None)
+    return {"ok": True, "start": amount}

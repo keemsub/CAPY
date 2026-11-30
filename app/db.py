@@ -8,7 +8,7 @@ from collections.abc import Iterator
 from datetime import UTC, datetime
 from functools import lru_cache
 
-from sqlalchemy import ForeignKey, String, Text, create_engine
+from sqlalchemy import BigInteger, ForeignKey, String, Text, create_engine, inspect, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
@@ -29,6 +29,9 @@ class Account(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     cash: Mapped[float] = mapped_column(default=0)
     created_at: Mapped[datetime] = mapped_column(default=_now)
+    # 이번 모의투자를 시작한 금액과 시각 (새로 시작할 때마다 바뀌어요)
+    start_cash: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(nullable=True)
 
 
 class Trade(Base):
@@ -65,7 +68,18 @@ def get_engine() -> Engine:
     )
     engine = create_engine(url, **kwargs)
     Base.metadata.create_all(engine)
+    _add_missing_columns(engine)
     return engine
+
+
+def _add_missing_columns(engine: Engine) -> None:
+    """예전에 만든 표에 새 칸이 없으면 붙여요 (기존 기록은 그대로)."""
+    have = {c["name"] for c in inspect(engine).get_columns("accounts")}
+    new = {"start_cash": "BIGINT", "started_at": "TIMESTAMP"}  # created_at과 같은 형식
+    with engine.begin() as conn:
+        for name, sql_type in new.items():
+            if name not in have:
+                conn.execute(text(f"ALTER TABLE accounts ADD COLUMN {name} {sql_type}"))
 
 
 @lru_cache

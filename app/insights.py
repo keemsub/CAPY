@@ -108,7 +108,8 @@ def stock_brief(code: str, snap: dict, pf: dict) -> str:
 # ---------------------------------------------------------------------------
 ASK_SYSTEM = (
     "당신은 주식 모의투자 앱의 코치 '구름이'예요. 시장을 날씨에 빗대어 쉽게 설명해요. "
-    "아래 '지금 시장', '내 지갑', '물어본 종목' 자료만 근거로 초보자에게 3~5문장으로 답해요. "
+    "아래 '지금 시장', '내 모의투자 계좌', '물어본 종목' 자료만 근거로 "
+    "초보자에게 3~5문장으로 답해요. "
     "존댓말, 이모지는 1개까지. 질문에 바로 답하는 문장으로 시작하고, 자료의 숫자를 "
     "한두 개 콕 집어 근거로 써요. 오르내린 '이유'를 물으면 먼저 업종 전체 흐름인지 그 종목만의 "
     "움직임인지 자료로 구분하고, '최근 뉴스 제목'이 있으면 관련 있어 보이는 제목을 "
@@ -169,7 +170,8 @@ def rule_answer(question: str, codes: list[str], snap: dict, pf: dict) -> str:
     for keys, answer in GLOSSARY:
         if any(k in question for k in keys):
             return answer
-    if any(k in question for k in ("내 ", "지갑", "포트폴리오", "수익", "보유")):
+    mine = ("내 ", "지갑", "계좌", "모의투자", "포트폴리오", "수익", "보유")
+    if any(k in question for k in mine):
         tail = f" 가장 큰 종목은 {pf['holdings'][0]['name']}이에요." if pf["holdings"] else ""
         return (
             f"지금 총자산은 {pf['total']:,}원, 수익률은 {pf['return_pct']:+.2f}%예요. "
@@ -213,7 +215,7 @@ def ask_prompt(
         for h in history[-6:]
     )
     user = (
-        f"[지금 시장]\n{market_brief(snap)}\n\n[내 지갑]\n{portfolio_brief(pf)}\n\n"
+        f"[지금 시장]\n{market_brief(snap)}\n\n[내 모의투자 계좌]\n{portfolio_brief(pf)}\n\n"
         f"[물어본 종목]\n{stock_lines or '없음'}\n\n"
         + ("[최근 뉴스 제목]\n" + "\n".join(news_lines) + "\n\n" if news_lines else "")
         + (f"[앞선 대화]\n{convo}\n\n" if convo else "")

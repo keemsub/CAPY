@@ -113,7 +113,7 @@ function renderWeather(w) {
     </button>`).join("");
   $("#legend").innerHTML = "☀️ 쨍쨍 · 🌤️ 맑음 · ⛅ 구름 조금 · ☁️ 흐림 · 🌦️ 소나기 · 🌧️ 비 · ⛈️ 천둥번개<br>강수확률 = 그 업종에서 오늘 내린 종목 비율";
   $("#fx-note").innerHTML = w.market === "US"
-    ? `환율 1달러 = ${won(w.fx.usdkrw)}원${w.fx.source === "demo" ? " (연습용)" : ""} · 내 지갑은 원화로 계산해요<br>미국 장은 한국 시간 밤 11:30 ~ 새벽 6시 (서머타임엔 1시간 빨라요)`
+    ? `환율 1달러 = ${won(w.fx.usdkrw)}원${w.fx.source === "demo" ? " (연습용)" : ""} · 모의투자 계좌는 원화로 계산해요<br>미국 장은 한국 시간 밤 11:30 ~ 새벽 6시 (서머타임엔 1시간 빨라요)`
     : "국내 장은 오전 9시 ~ 오후 3시 30분이에요";
   if (state.openSector) renderSector(state.openSector);
 }
@@ -423,6 +423,10 @@ function renderWallet() {
   const p = state.portfolio;
   if (!p) return;
   $("#w-total").textContent = `${won(p.total)}원`;
+  if (p.started_at) {
+    const days = Math.floor((Date.now() - new Date(p.started_at).getTime()) / 86400000) + 1;
+    $("#sim-round").innerHTML = `가상 머니 <b>${manwon(p.start)} 원</b>으로 시작 · <b>${days}일째</b> 연습 중`;
+  }
   const diff = p.total - p.start;
   $("#w-return").textContent = `${diff >= 0 ? "+" : ""}${won(diff)}원 (${sign(p.return_pct)}%)`;
   $("#w-return").className = `wallet-return ${tone(diff)}`;
@@ -457,7 +461,7 @@ function renderWallet() {
           <span>평가금액 <b>${won(h.value)}원</b></span>
         </div>
       </button>`).join("")
-    : `<div class="empty">아직 산 주식이 없어요.<br>날씨 탭에서 업종을 눌러 첫 투자를 해 보세요 🌱</div>`;
+    : `<div class="empty">아직 산 주식이 없어요.<br>날씨 탭에서 업종이나 종목을 눌러 첫 모의투자를 해 보세요 🌱</div>`;
 
   $("#journal").innerHTML = p.trades.length
     ? p.trades.map((t) => {
@@ -478,10 +482,46 @@ $("#holdings").addEventListener("click", (e) => {
 });
 // 주문 시트는 지금 보고 있는 시장과 상관없이 열려요 (findQuote가 두 시장을 다 찾아요).
 
-$("#reset-btn").addEventListener("click", async () => {
-  if (!confirm("모든 기록을 지우고 1,000만 원으로 다시 시작할까요?")) return;
-  await api("/api/reset", { method: "POST" });
-  await loadPortfolio();
+// ---------- 새 모의투자 시작 (금액 고르기) ----------
+const manwon = (n) => (n >= 100000000
+  ? `${(n / 100000000).toLocaleString("ko-KR", { maximumFractionDigits: 2 })}억`
+  : `${won(n / 10000)}만`);
+let resetAmount = 10000000;
+function setResetAmount(a, fromInput) {
+  resetAmount = a;
+  document.querySelectorAll("#amount-grid button").forEach((b) => b.classList.toggle("active", +b.dataset.a === a));
+  if (!fromInput) $("#amount-input").value = "";
+  const [lo, hi] = state.portfolio?.start_range || [1000000, 1000000000];
+  const ok = a >= lo && a <= hi;
+  $("#reset-error").textContent = ok ? "" : `${manwon(lo)} 원 ~ ${manwon(hi)} 원 사이로 골라 주세요.`;
+  $("#reset-go").disabled = !ok;
+  $("#reset-go").textContent = ok ? `${manwon(a)} 원으로 새로 시작` : "금액을 골라 주세요";
+}
+$("#reset-open").addEventListener("click", () => {
+  setResetAmount(state.portfolio?.start || 10000000);
+  $("#reset-sheet").classList.remove("hidden");
+});
+$("#amount-grid").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (b) setResetAmount(+b.dataset.a);
+});
+$("#amount-input").addEventListener("input", () => {
+  const v = Math.round(parseFloat($("#amount-input").value || "0") * 10000);
+  setResetAmount(v, true);
+});
+$("#reset-go").addEventListener("click", async () => {
+  const btn = $("#reset-go");
+  btn.disabled = true;
+  try {
+    await api("/api/reset", { method: "POST", body: JSON.stringify({ amount: resetAmount }) });
+    await loadPortfolio();
+    closeSheets();
+    showCoach({ text: `새 모의투자를 시작했어요! 가상 머니 ${manwon(resetAmount)} 원으로 차근차근 연습해 봐요 🌱`, source: "" });
+  } catch (e) {
+    $("#reset-error").textContent = e.message;
+  } finally {
+    btn.disabled = false;
+  }
 });
 
 function escapeHtml(s) {
@@ -518,7 +558,7 @@ const saveChat = () => { try { localStorage.setItem(CHAT_KEY, JSON.stringify(sta
 
 function renderChat() {
   const list = $("#chat-list");
-  const greet = { role: "coach", text: "안녕하세요, 구름이예요 ☁️\n오늘 시장 날씨, 궁금한 종목, 내 지갑 상태를 물어보세요. 시세와 내 매매 기록을 보고 답해 드릴게요." };
+  const greet = { role: "coach", text: "안녕하세요, 구름이예요 ☁️\n오늘 시장, 궁금한 종목, 내 모의투자 계좌를 물어보세요. 시세와 내 매매 기록을 보고 답해 드릴게요." };
   list.innerHTML = [greet, ...state.chat].map((m) => `
     <div class="msg m-${m.role}">${escapeHtml(m.text)}${m.role === "coach" && m.source ? `<small>${SRC[m.source] || ""}</small>` : ""}</div>`).join("")
     + (state.asking ? `<div class="msg m-coach typing"></div>` : "");
@@ -534,7 +574,7 @@ function renderChips() {
     const big = all.sort((a, b) => Math.abs(b.change_pct) - Math.abs(a.change_pct))[0];
     if (big) chips.push(`${big.name} 왜 ${big.change_pct >= 0 ? "올랐어" : "떨어졌어"}?`);
   }
-  chips.push("내 지갑 어때?", "분산 투자가 뭐야?", "손절은 언제 해야 해?");
+  chips.push("내 계좌 어때?", "분산 투자가 뭐야?", "손절은 언제 해야 해?");
   $("#chips").innerHTML = chips.map((c) => `<button type="button">${escapeHtml(c)}</button>`).join("");
 }
 $("#chips").addEventListener("click", (e) => {
