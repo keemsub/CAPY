@@ -8,6 +8,7 @@ from app import main
 from app.coach import Coach, GeminiClient, find_facts
 from app.db import Trade
 from app.market import (
+    KR_SECTORS,
     STOCKS,
     US_SECTORS,
     ChainQuotes,
@@ -88,8 +89,8 @@ def test_market_falls_back_to_demo():
     assert snap["sources"] == {"KR": "demo", "US": "demo"}
     assert len(snap["stocks"]) == len(STOCKS)
     kr, us = forecast(snap, "KR"), forecast(snap, "US")
-    assert len(kr["sectors"]) == 8 and len(kr["indices"]) == 2
-    assert len(us["sectors"]) == 8 and len(us["indices"]) == 3
+    assert len(kr["sectors"]) == len(KR_SECTORS) and len(kr["indices"]) == 2
+    assert len(us["sectors"]) == len(US_SECTORS) and len(us["indices"]) == 3
     aapl = snap["stocks"]["AAPL"]
     assert aapl.currency == "USD" and aapl.price_krw == round(aapl.price * snap["fx"]["usdkrw"], 2)
 
@@ -479,3 +480,81 @@ def test_us_chain_falls_back_and_reports_errors():
 def test_health_data(client):
     body = client.get("/health/data").json()
     assert body["sources"] == {"KR": "demo", "US": "demo"} and body["errors"] == {}
+
+
+def test_stock_lists_are_bigger_and_unique():
+    from app.market import SECTORS
+
+    codes = [s.code for sec in SECTORS for s in sec.stocks]
+    assert len(codes) == len(set(codes)) == len(STOCKS)
+    kr = sum(len(s.stocks) for s in KR_SECTORS)
+    us = sum(len(s.stocks) for s in US_SECTORS)
+    assert kr >= 70 and us >= 65
+
+
+def test_search(client):
+    r = client.get("/api/search", params={"q": "삼성"}).json()["results"]
+    assert r[0]["name"] == "삼성전자" and all("삼성" in x["name"] for x in r)
+    r = client.get("/api/search", params={"q": "tsla"}).json()["results"]
+    assert r[0]["code"] == "TSLA" and r[0]["market"] == "US" and r[0]["currency"] == "USD"
+    assert client.get("/api/search", params={"q": "애플"}).json()["results"][0]["code"] == "AAPL"
+    assert (
+        client.get("/api/search", params={"q": "000660"}).json()["results"][0]["name"]
+        == "SK하이닉스"
+    )
+    assert client.get("/api/search", params={"q": " "}).json()["results"] == []
+
+
+def test_history_demo_endpoint(client):
+    r = client.get("/api/history/005930", params={"range": "5y"}).json()
+    assert r["source"] == "demo" and r["currency"] == "KRW" and r["label"] == "5년"
+    pts = r["points"]
+    assert 250 < len(pts) < 270  # 5년 = 주 단위
+    assert pts[0]["t"] < pts[-1]["t"]
+    live = client.get("/api/weather?m=KR").json()
+    now = next(q for s in live["sectors"] for q in s["stocks"] if q["code"] == "005930")
+    assert pts[-1]["c"] == now["price"]  # 그래프 끝 = 지금 가격
+    one = client.get("/api/history/005930", params={"range": "1m"}).json()["points"]
+    assert 18 <= len(one) <= 25
+    assert client.get("/api/history/NOPE").status_code == 404
+
+
+def test_history_parsers_and_fallback():
+    from app.history import History, parse_fchart, parse_naver_chart, parse_yahoo_history
+
+    xml = '<chartdata><item data="20240102|78200|79800|78200|79600|1714" /></chartdata>'
+    assert parse_fchart(xml) == [("2024-01-02", 79600.0)]
+    assert parse_naver_chart([{"localDate": "20240102", "closePrice": "185.64"}]) == [
+        ("2024-01-02", 185.64)
+    ]
+    y = {
+        "chart": {
+            "result": [
+                {
+                    "timestamp": [1704205800, 1704292200],
+                    "indicators": {"quote": [{"close": [185.64, None]}]},
+                }
+            ]
+        }
+    }
+    assert parse_yahoo_history(y) == [("2024-01-02", 185.64)]
+
+    from datetime import date, timedelta
+
+    days = [(date.today() - timedelta(days=i)).strftime("%Y%m%d") for i in range(30, 0, -1)]
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if "api.stock.naver.com" in str(req.url):
+            return httpx.Response(403)  # 네이버가 막히면
+        rows = [{"close": [100.0 + i for i in range(30)]}]
+        import calendar
+        from datetime import datetime
+
+        ts = [calendar.timegm(datetime.strptime(d, "%Y%m%d").timetuple()) + 50000 for d in days]
+        return httpx.Response(
+            200, json={"chart": {"result": [{"timestamp": ts, "indicators": {"quote": rows}}]}}
+        )
+
+    h = History(httpx.Client(transport=httpx.MockTransport(handler)))
+    r = h.get("AAPL", "1m")
+    assert r["source"] == "yahoo" and r["points"][-1]["c"] == 129.0  # 야후로 대체

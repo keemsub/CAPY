@@ -52,6 +52,11 @@
       <div class="demo-banner hidden" id="demo-banner">
         지금은 실제 시세를 못 가져와서 <b>연습용 시세</b>로 보여드리고 있어요.
       </div>
+      <div class="search">
+        <span class="search-ic">🔍</span>
+        <input id="search-q" type="search" maxlength="40" autocomplete="off" placeholder="종목 검색 (삼성전자, 애플, TSLA…)">
+      </div>
+      <div class="list search-results hidden" id="search-results"></div>
       <h2 class="section-title">업종별 예보 <small>칸을 누르면 종목이 나와요</small></h2>
       <div class="grid" id="sectors"></div>
       <p class="legend" id="legend"></p>
@@ -117,11 +122,18 @@
     </div>
   </div>
 
-  <!-- 주문 시트 -->
+  <!-- 종목 상세 (그래프 + 주문) 시트 -->
   <div class="sheet-wrap hidden" id="order-sheet">
     <div class="sheet">
       <div class="sheet-grip"></div>
       <div class="order-head" id="order-head"></div>
+      <div class="chart-box">
+        <div class="chart-tabs" id="chart-tabs">
+          <button data-r="1m">1개월</button><button data-r="3m">3개월</button><button data-r="1y" class="active">1년</button><button data-r="5y">5년</button>
+        </div>
+        <div class="chart" id="chart"></div>
+        <div class="chart-foot" id="chart-foot"></div>
+      </div>
       <div class="seg">
         <button class="seg-btn active" data-side="buy">사기</button>
         <button class="seg-btn" data-side="sell">팔기</button>
