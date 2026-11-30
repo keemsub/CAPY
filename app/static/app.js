@@ -73,14 +73,10 @@ async function loadWeather(m = state.market) {
 function setMarket(m) {
   state.market = m;
   try { localStorage.setItem("mkt", m); } catch (e) {}
-  document.querySelectorAll("#mkt button").forEach((b) => b.classList.toggle("active", b.dataset.m === m));
+  $("#mkt-title").textContent = m === "US" ? "🇺🇸 해외 시세 · 미국" : "🇰🇷 국내 시세";
   if (state.weathers[m]) renderWeather(state.weathers[m]);
   loadWeather(m);
 }
-$("#mkt").addEventListener("click", (e) => {
-  const b = e.target.closest("button");
-  if (b) setMarket(b.dataset.m);
-});
 
 function renderWeather(w) {
   const main = w.indices[0];
@@ -461,7 +457,7 @@ function renderWallet() {
           <span>평가금액 <b>${won(h.value)}원</b></span>
         </div>
       </button>`).join("")
-    : `<div class="empty">아직 산 주식이 없어요.<br>날씨 탭에서 업종이나 종목을 눌러 첫 모의투자를 해 보세요 🌱</div>`;
+    : `<div class="empty">아직 산 주식이 없어요.<br>위의 🔍 종목 찾기나 시장 탭에서 첫 모의투자를 해 보세요 🌱</div>`;
 
   $("#journal").innerHTML = p.trades.length
     ? p.trades.map((t) => {
@@ -529,9 +525,18 @@ function escapeHtml(s) {
 }
 
 // ---------- 탭 / 시트 ----------
+function goTab(view) {
+  const sel = view === "weather" ? `.tab[data-view="weather"][data-m="${state.market}"]` : `.tab[data-view="${view}"]`;
+  document.querySelector(sel)?.click();
+}
+document.addEventListener("click", (e) => {
+  const go = e.target.closest("[data-go]");
+  if (go) goTab(go.dataset.go);
+});
 document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => {
   document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x === b));
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${b.dataset.view}`));
+  if (b.dataset.m && b.dataset.m !== state.market) setMarket(b.dataset.m);
   hideCoach();
   window.scrollTo(0, 0);
   if (b.dataset.view === "chat") renderChat();
@@ -668,6 +673,13 @@ $("#report-btn").addEventListener("click", async () => {
   }
 });
 
+// 메인에서 종목 찾기: 시장 탭의 검색창으로
+$("#find-btn").addEventListener("click", () => {
+  goTab("weather");
+  setTimeout(() => $("#search-q").focus(), 50);
+});
+$("#me-reset").addEventListener("click", () => $("#reset-open").click());
+
 // ---------- 카카오·구글 로그인 ----------
 const PROVIDER = { kakao: "카카오", google: "구글" };
 const KAKAO_ICON = `<span class="lg">💬</span>`;
@@ -685,25 +697,28 @@ async function loadMe() {
 function renderLogin() {
   const card = $("#login-card");
   const me = state.me;
-  if (!me || (!me.user && !me.providers.length)) { card.classList.add("hidden"); return; }
-  card.classList.remove("hidden");
+  if (!me) return;
+  const label = me.user ? (me.user.nickname || "내 정보") : "로그인";
+  document.querySelectorAll(".me-label, .me-tab-label").forEach((el) => { el.textContent = label; });
   if (me.user) {
     card.className = "login-card me";
     card.innerHTML = `
       <div class="face">${me.user.provider === "kakao" ? "💬" : "🔵"}</div>
-      <div class="who"><b>${escapeHtml(me.user.nickname || "회원")}님의 모의투자</b>
-        <small>${PROVIDER[me.user.provider] || ""} 계정으로 로그인 · 기록이 계정에 저장돼요</small></div>
+      <div class="who"><b>${escapeHtml(me.user.nickname || "회원")}님</b>
+        <small>${PROVIDER[me.user.provider] || ""} 계정으로 로그인 · 모의투자 기록이 계정에 저장돼요</small></div>
       <div class="lc-links"><button id="logout-btn">로그아웃</button><button id="leave-btn">회원 탈퇴</button></div>`;
     return;
   }
+  const on = (p) => me.providers.includes(p);
   card.className = "login-card";
   card.innerHTML = `
-    <div class="lc-title">🔐 간편 가입하고 기록 지키기</div>
-    <div class="lc-sub">지금 기록은 이 기기에만 있어요. 가입하면 지금까지의 모의투자를 그대로 이어서, 다른 기기에서도 볼 수 있어요.</div>
+    <div class="lc-title">🔐 간편 로그인 · 회원가입</div>
+    <div class="lc-sub">처음이면 자동으로 가입돼요. 지금까지 하던 모의투자를 그대로 이어서, 다른 기기에서도 볼 수 있어요.</div>
     <div class="login-btns">
-      ${me.providers.includes("kakao") ? `<a class="login-btn kakao" href="/auth/kakao/login">${KAKAO_ICON}카카오로 시작하기</a>` : ""}
-      ${me.providers.includes("google") ? `<a class="login-btn google" href="/auth/google/login">${GOOGLE_ICON}구글로 시작하기</a>` : ""}
-    </div>`;
+      <a class="login-btn kakao${on("kakao") ? "" : " off"}" href="/auth/kakao/login">${KAKAO_ICON}카카오로 시작하기</a>
+      <a class="login-btn google${on("google") ? "" : " off"}" href="/auth/google/login">${GOOGLE_ICON}구글로 시작하기</a>
+    </div>
+    ${me.providers.length < 2 ? `<div class="login-note">⚙️ ${me.providers.length ? "흐린 버튼은" : "아직 로그인이"} 준비 중이에요. 운영자가 Render에 카카오·구글 키를 넣으면 켜져요.</div>` : ""}`;
 }
 
 $("#login-card").addEventListener("click", async (e) => {
@@ -724,7 +739,7 @@ function afterLogin() {
   if (!flag) return;
   history.replaceState(null, "", "/");
   setTimeout(() => {
-    document.querySelector('.tab[data-view="wallet"]').click();
+    goTab("wallet");
     const name = state.me?.user?.nickname;
     const text = flag === "fail"
       ? "로그인을 못 했어요. 잠시 뒤 다시 시도해 주세요."
@@ -735,36 +750,18 @@ function afterLogin() {
   }, 200);
 }
 
-// ---------- 첫 화면: 로딩 → 국내/해외 고르기 ----------
+// ---------- 첫 화면: 로딩 → 바로 모의투자 ----------
 async function boot() {
   const t0 = Date.now();
   await Promise.all([loadWeather("KR"), loadWeather("US"), loadPortfolio(), loadMe()]);
-  const wait = 1500 - (Date.now() - t0);
+  setMarket(state.market);
+  const relogin = new URLSearchParams(location.search).has("login");
+  const wait = (relogin ? 0 : 1200) - (Date.now() - t0);
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-  for (const m of ["KR", "US"]) {
-    const i = state.weathers[m]?.indices[0];
-    if (i) {
-      $(`#pick-${m}`).textContent = `${i.name} ${i.weather.label} · ${sign(i.change_pct)}%`;
-      $(`#pickwx-${m}`).textContent = i.weather.emoji;
-    }
-  }
-  if (new URLSearchParams(location.search).has("login")) {
-    // 로그인하고 돌아왔으면 고르기 화면 없이 바로
-    setMarket(state.market);
-    $("#splash").remove();
-    afterLogin();
-    return;
-  }
-  $("#splash-load").classList.add("hidden");
-  $("#splash-pick").classList.remove("hidden");
-}
-$("#splash-pick").addEventListener("click", (e) => {
-  const b = e.target.closest(".pick");
-  if (!b) return;
-  setMarket(b.dataset.m);
   $("#splash").classList.add("out");
   setTimeout(() => $("#splash").remove(), 500);
-});
+  if (relogin) afterLogin();
+}
 
 boot();
 // 1분마다 시세를 다시 받아 지갑 평가금액도 같이 바꿔요.
