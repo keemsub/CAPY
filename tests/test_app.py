@@ -606,3 +606,89 @@ def test_session_window_and_intraday_parsers():
     )
     pts = last_session(parse_fchart_minute(xml))
     assert pts == [("2026-11-30 09:00", 80000.0), ("2026-11-30 09:01", 80100.0)]
+
+
+def test_gemini_thinking_fallback_and_stream():
+    import json
+
+    import httpx
+
+    bodies = []
+
+    def handler(req):
+        body = json.loads(req.content)
+        bodies.append(body["generationConfig"].get("thinkingConfig"))
+        if body["generationConfig"].get("thinkingConfig") == {"thinkingBudget": 0}:
+            return httpx.Response(400, json={"error": {"message": "thinking_budget not supported"}})
+        if "streamGenerateContent" in str(req.url):
+            sse = "".join(
+                "data: " + json.dumps({"candidates": [{"content": {"parts": [p]}}]}) + "\n\n"
+                for p in ({"text": "속으로", "thought": True}, {"text": "안녕"}, {"text": "하세요"})
+            )
+            return httpx.Response(200, text=sse, headers={"content-type": "text/event-stream"})
+        return httpx.Response(
+            200, json={"candidates": [{"content": {"parts": [{"text": "좋아요"}]}}]}
+        )
+
+    c = GeminiClient("k", http=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert list(c.stream("sys", "hi")) == ["안녕", "하세요"]
+    assert bodies[:2] == [{"thinkingBudget": 0}, {"thinkingLevel": "minimal"}]
+    assert c.complete("sys", "hi") == "좋아요"
+    assert bodies[-1] == {"thinkingLevel": "minimal"}  # 한 번 바꾼 설정을 계속 써요
+
+
+def test_say_stream_falls_back():
+    class Broken:
+        name = "gemini"
+
+        def stream(self, system, user):
+            raise RuntimeError("429")
+            yield ""
+
+    assert list(Coach(Broken()).say_stream("s", "u", "규칙 답")) == [
+        {"t": "규칙 답"},
+        {"done": "rule"},
+    ]
+
+    class Half:
+        name = "gemini"
+
+        def stream(self, system, user):
+            yield "앞부분"
+            raise RuntimeError("끊김")
+
+    assert list(Coach(Half()).say_stream("s", "u", "x")) == [{"t": "앞부분"}, {"done": "gemini"}]
+
+
+def test_ask_stream_endpoint_and_news_prompt(client):
+    import json
+
+    r = client.post("/api/ask/stream", json={"question": "삼성전자 왜 떨어졌어?", "history": []})
+    lines = [json.loads(x) for x in r.text.strip().splitlines()]
+    assert lines[-1] == {"done": "rule"} and "삼성전자" in lines[0]["t"]
+
+    from app.insights import ask_prompt
+    from app.news import collect_titles
+
+    payload = [
+        {
+            "items": [
+                {
+                    "title": "삼성전자, <b>HBM</b> 공급 확대",
+                    "officeName": "A일보",
+                    "datetime": "202611300900",
+                },
+                {
+                    "title": "반도체 &amp; 환율 점검",
+                    "officeName": "B경제",
+                    "datetime": "202611291500",
+                },
+            ]
+        }
+    ]
+    titles = collect_titles(payload)
+    assert titles == ["삼성전자, HBM 공급 확대 (A일보)", "반도체 & 환율 점검 (B경제)"]
+    snap = main.get_market().snapshot()
+    pf = client.get("/api/portfolio").json()
+    user, _ = ask_prompt("삼성전자 왜 떨어졌어?", [], snap, pf, lambda c: titles)
+    assert "[최근 뉴스 제목]" in user and "HBM 공급 확대" in user

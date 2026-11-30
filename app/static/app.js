@@ -543,17 +543,46 @@ $("#chips").addEventListener("click", (e) => {
 
 async function sendQuestion(q) {
   q = (q || "").trim();
-  if (!q || state.asking) return;
+  if (!q || state.asking || $("#chat-send").disabled) return;
   const history = state.chat.slice(-6).map(({ role, text }) => ({ role, text: text.slice(0, 1200) }));
   state.chat.push({ role: "user", text: q });
   state.asking = true;
   $("#chat-send").disabled = true;
   renderChat();
+  const msg = { role: "coach", text: "" };
   try {
-    const r = await api("/api/ask", { method: "POST", body: JSON.stringify({ question: q, history }) });
-    state.chat.push({ role: "coach", text: r.text, source: r.source });
+    // 답이 만들어지는 대로 한 줄씩 받아서 바로 보여줘요.
+    const res = await fetch("/api/ask/stream", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify({ question: q, history }),
+    });
+    if (!res.ok || !res.body) throw new Error("잠시 뒤 다시 시도해 주세요.");
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line) continue;
+        const ev = JSON.parse(line);
+        if (ev.t) {
+          if (!msg.text) { state.chat.push(msg); state.asking = false; }
+          msg.text += ev.t;
+        }
+        if (ev.done) msg.source = ev.done;
+        renderChat();
+      }
+    }
+    if (!msg.text) throw new Error("답이 비어 있어요.");
   } catch (e) {
-    state.chat.push({ role: "coach", text: `앗, 답을 못 가져왔어요. ${e.message}` });
+    if (!msg.text) state.chat.push({ role: "coach", text: `앗, 답을 못 가져왔어요. ${e.message}` });
   } finally {
     state.asking = false;
     $("#chat-send").disabled = false;
