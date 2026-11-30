@@ -8,7 +8,7 @@ const TONE_COLOR = {
   shower: "#7f93ad", rain: "#4f6280", storm: "#2b3449",
 };
 
-const state = { weathers: {}, market: "KR", portfolio: null, order: null, side: "buy" };
+const state = { weathers: {}, market: "KR", portfolio: null, order: null, side: "buy", found: {}, range: "1y" };
 try { if (localStorage.getItem("mkt") === "US") state.market = "US"; } catch (e) {}
 const usd = (n) => "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const px = (q) => (q.currency === "USD" ? usd(q.price) : `${won(q.price)}원`);
@@ -151,13 +151,14 @@ $("#sector-stocks").addEventListener("click", (e) => {
 
 // ---------- 주문 ----------
 function findQuote(code) {
-  for (const w of Object.values(state.weathers)) {
+  for (const w of [state.weathers[state.market], ...Object.values(state.weathers)]) {
+    if (!w) continue;
     for (const s of w.sectors) {
       const q = s.stocks.find((x) => x.code === code);
       if (q) return q;
     }
   }
-  return null;
+  return state.found[code] || null;
 }
 const held = (code) => state.portfolio?.holdings.find((h) => h.code === code);
 
@@ -169,6 +170,9 @@ function openOrder(code, side) {
   $("#qty").value = 1;
   $("#order-error").textContent = "";
   $("#order-sheet").classList.remove("hidden");
+  $("#chart").innerHTML = `<div class="msg">그래프를 불러오는 중…</div>`;
+  $("#chart-foot").innerHTML = "";
+  loadChart();
 }
 
 function setSide(side) {
@@ -239,6 +243,109 @@ $("#order-btn").addEventListener("click", async () => {
   } finally {
     btn.disabled = false;
   }
+});
+
+// ---------- 주가 그래프 ----------
+async function loadChart() {
+  const q = state.order;
+  if (!q) return;
+  const code = q.code, range = state.range;
+  document.querySelectorAll("#chart-tabs button").forEach((b) => b.classList.toggle("active", b.dataset.r === range));
+  try {
+    const h = await api(`/api/history/${code}?range=${range}`);
+    if (state.order?.code === code && state.range === range) drawChart(h);
+  } catch (e) {
+    $("#chart").innerHTML = `<div class="msg">그래프를 못 불러왔어요</div>`;
+  }
+}
+$("#chart-tabs").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  state.range = b.dataset.r;
+  loadChart();
+});
+
+function drawChart(h) {
+  const pts = h.points;
+  const box = $("#chart");
+  if (pts.length < 2) { box.innerHTML = `<div class="msg">그래프 자료가 없어요</div>`; return; }
+  const W = 600, H = 180, pad = 10;
+  const cs = pts.map((p) => p.c);
+  const lo = Math.min(...cs), hi = Math.max(...cs);
+  const x = (i) => (i / (pts.length - 1)) * W;
+  const y = (c) => pad + (hi === lo ? 0.5 : (hi - c) / (hi - lo)) * (H - pad * 2);
+  const line = pts.map((p, i) => `${x(i).toFixed(1)},${y(p.c).toFixed(1)}`).join(" ");
+  const first = cs[0], last = cs[cs.length - 1];
+  const chg = ((last / first) - 1) * 100;
+  const color = chg >= 0 ? "var(--up)" : "var(--down)";
+  const fmt = (c) => (h.currency === "USD" ? usd(c) : `${won(c)}원`);
+  box.innerHTML = `
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+      <defs><linearGradient id="cg" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="${chg >= 0 ? "#ff5a60" : "#4b8bff"}" stop-opacity=".35"/>
+        <stop offset="1" stop-color="${chg >= 0 ? "#ff5a60" : "#4b8bff"}" stop-opacity="0"/></linearGradient></defs>
+      <polygon points="0,${H} ${line} ${W},${H}" fill="url(#cg)"/>
+      <polyline points="${line}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+      <line id="cx" x1="0" x2="0" y1="0" y2="${H}" stroke="var(--sub)" stroke-dasharray="3 3" vector-effect="non-scaling-stroke" visibility="hidden"/>
+    </svg>
+    <span class="lbl" style="top:0">${fmt(hi)}</span>
+    <span class="lbl" style="bottom:0">${fmt(lo)}</span>
+    <div class="dot hidden"></div><div class="tip hidden"></div>`;
+  const src = h.source === "demo" ? " · 연습용 그래프" : "";
+  $("#chart-foot").innerHTML = `<span>${pts[0].t.replaceAll("-", ".")} ~ 지금${src}</span>
+    <span>${h.label} <b class="${tone(chg)}">${sign(chg)}%</b></span>`;
+
+  // 손가락이나 마우스를 올리면 그날 가격을 보여줘요.
+  const svg = box.querySelector("svg"), dot = box.querySelector(".dot"), tip = box.querySelector(".tip");
+  const cx = box.querySelector("#cx");
+  const show = (ev) => {
+    const r = svg.getBoundingClientRect();
+    const i = Math.round(Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)) * (pts.length - 1));
+    const p = pts[i];
+    const left = (x(i) / W) * r.width, top = (y(p.c) / H) * r.height;
+    dot.style.left = `${left}px`; dot.style.top = `${top}px`;
+    tip.style.left = `${Math.min(r.width - 60, Math.max(60, left))}px`;
+    tip.textContent = `${p.t.replaceAll("-", ".")} · ${fmt(p.c)}`;
+    cx.setAttribute("x1", x(i)); cx.setAttribute("x2", x(i)); cx.setAttribute("visibility", "visible");
+    dot.classList.remove("hidden"); tip.classList.remove("hidden");
+  };
+  const hide = () => { dot.classList.add("hidden"); tip.classList.add("hidden"); cx.setAttribute("visibility", "hidden"); };
+  svg.addEventListener("pointermove", show);
+  svg.addEventListener("pointerdown", show);
+  svg.addEventListener("pointerleave", hide);
+}
+
+// ---------- 종목 검색 ----------
+let searchTimer = null;
+$("#search-q").addEventListener("input", () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(runSearch, 200);
+});
+async function runSearch() {
+  const q = $("#search-q").value.trim();
+  const box = $("#search-results");
+  if (!q) { box.classList.add("hidden"); box.innerHTML = ""; return; }
+  try {
+    const { results } = await api(`/api/search?q=${encodeURIComponent(q)}`);
+    if ($("#search-q").value.trim() !== q) return;
+    results.forEach((r) => { state.found[r.code] = r; });
+    box.innerHTML = results.length
+      ? results.map((r) => `
+        <button class="item" data-code="${r.code}">
+          <div class="ic">${r.weather.emoji}</div>
+          <div class="main"><div class="t1">${r.market === "US" ? "🇺🇸" : "🇰🇷"} ${r.name}</div><div class="t2">${r.code} · ${r.sector_icon} ${r.sector}</div></div>
+          <div class="right">
+            <div class="p1">${px(r)}</div>
+            <div class="p2 ${tone(r.change_pct)}">${sign(r.change_pct)}%</div>
+          </div>
+        </button>`).join("")
+      : `<div class="search-empty">"${escapeHtml(q)}"에 맞는 종목이 없어요</div>`;
+    box.classList.remove("hidden");
+  } catch (e) { /* 다음 입력 때 다시 */ }
+}
+$("#search-results").addEventListener("click", (e) => {
+  const it = e.target.closest(".item");
+  if (it) openOrder(it.dataset.code, "buy");
 });
 
 // ---------- 코치 ----------
@@ -487,4 +594,13 @@ $("#splash-pick").addEventListener("click", (e) => {
 
 boot();
 // 1분마다 시세를 다시 받아 지갑 평가금액도 같이 바꿔요.
-setInterval(() => { loadWeather(state.market); loadPortfolio(); }, 60_000);
+setInterval(async () => {
+  const open = !$("#order-sheet").classList.contains("hidden") && state.order;
+  const om = open && (state.order.currency === "USD" ? "US" : "KR");
+  await Promise.all([loadWeather(state.market), om && om !== state.market ? loadWeather(om) : null, loadPortfolio()]);
+  if (open && state.order) {
+    state.order = findQuote(state.order.code) || state.order;
+    renderOrder();
+    loadChart(); // 그래프 끝도 지금 가격으로
+  }
+}, 60_000);

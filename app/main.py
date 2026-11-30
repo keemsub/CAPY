@@ -16,6 +16,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from app.coach import Coach, find_facts, make_llm, rule_comment
 from app.config import get_settings
 from app.db import Account, Trade, get_db
+from app.history import History
 from app.insights import ask, weekly_report
 from app.market import (
     MARKETS,
@@ -27,6 +28,7 @@ from app.market import (
     NaverWorldQuotes,
     YahooQuotes,
     forecast,
+    search,
 )
 from app.portfolio import TradeError, execute, summary, trades_of
 
@@ -103,6 +105,23 @@ def health_data(market: Market):
 @app.get("/api/weather")
 def weather(market: Market, m: str = "KR"):
     return forecast(market.snapshot(), m if m in MARKETS else "KR")
+
+
+@lru_cache
+def get_history() -> History:
+    return History(enabled=get_settings().market_source != "demo")
+
+
+@app.get("/api/search")
+def search_stocks(market: Market, q: str = ""):
+    return {"results": search(market.snapshot(), q[:40])}
+
+
+@app.get("/api/history/{code}")
+def history(code: str, market: Market, range: str = "1y"):  # noqa: A002
+    if code not in SECTOR_OF:
+        raise HTTPException(404, "모르는 종목이에요.")
+    return get_history().get(code, range, market.quote(code))
 
 
 @app.get("/api/portfolio")
