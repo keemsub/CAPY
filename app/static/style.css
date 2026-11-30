@@ -404,3 +404,6 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 .me-list button span { color: var(--sub); }
 .login-btn.off { opacity: .45; pointer-events: none; }
 .login-note { margin-top: 10px; color: var(--sub); font-size: 12.5px; line-height: 1.5; }
+/* 캐피 로고 (카피바라) */
+.brand .logo { width: 28px; height: 28px; border-radius: 8px; vertical-align: -8px; margin-right: 8px; }
+.splash-logo { width: 112px; height: 112px; border-radius: 28px; box-shadow: 0 12px 40px rgba(15,163,163,.35); }
