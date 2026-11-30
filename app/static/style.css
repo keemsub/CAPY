@@ -161,7 +161,7 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
   background: rgba(13,18,32,.88); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
   border-top: 1px solid var(--line); padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); z-index: 10;
 }
-.tab { flex: 1; max-width: 200px; display: flex; flex-direction: column; align-items: center; font-size: 12px; color: var(--sub); padding: 4px; border-radius: 12px; }
+.tab { flex: 1; max-width: 160px; display: flex; flex-direction: column; align-items: center; font-size: 12px; color: var(--sub); padding: 4px; border-radius: 12px; }
 .tab span { font-size: 22px; filter: grayscale(1); opacity: .6; }
 .tab.active { color: var(--ink); font-weight: 700; }
 .tab.active span { filter: none; opacity: 1; }
@@ -385,3 +385,22 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 .login-card.me .who small { color: var(--sub); font-size: 12.5px; }
 .login-card .lc-links { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .login-card .lc-links button { color: var(--sub); font-size: 12.5px; text-decoration: underline; padding: 2px; }
+
+/* ---------- 메인(모의투자) 상단 · 내 정보 ---------- */
+.app-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.me-btn { background: rgba(255,255,255,.16); color: #fff; font-size: 13px; font-weight: 700; padding: 6px 12px; border-radius: 999px; }
+.tab b { font-weight: inherit; }
+.find-card { display: flex; align-items: center; gap: 12px; width: calc(100% - 32px); margin: 14px 16px 0; padding: 14px 16px; border-radius: 18px; background: var(--card); border: 1px solid var(--line); text-align: left; }
+.find-card .rc-icon { font-size: 26px; }
+.find-card .rc-main { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.find-card .rc-main small { color: var(--sub); font-size: 12.5px; }
+.find-card .rc-go { color: var(--sub); font-size: 22px; }
+.me-head { padding: calc(26px + env(safe-area-inset-top)) 20px 6px; }
+.me-head h2 { margin: 0; font-size: 24px; }
+.me-head p { margin: 4px 0 0; color: var(--sub); font-size: 14px; }
+.me-list { margin: 14px 16px 0; background: var(--card); border-radius: 18px; overflow: hidden; }
+.me-list button { display: flex; justify-content: space-between; width: 100%; padding: 15px 16px; font-size: 15px; text-align: left; border-bottom: 1px solid var(--line); }
+.me-list button:last-child { border-bottom: 0; }
+.me-list button span { color: var(--sub); }
+.login-btn.off { opacity: .45; pointer-events: none; }
+.login-note { margin-top: 10px; color: var(--sub); font-size: 12.5px; line-height: 1.5; }

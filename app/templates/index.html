@@ -17,26 +17,56 @@
       <h1>캐피 모의투자</h1>
       <p>오늘의 시장을 살펴보는 중<span class="dots"><i>.</i><i>.</i><i>.</i></span></p>
     </div>
-    <div class="splash-pick hidden" id="splash-pick">
-      <h1>어느 하늘을 볼까요?</h1>
-      <p>나중에 화면 위 버튼으로 언제든 바꿀 수 있어요</p>
-      <button class="pick" data-m="KR"><span class="flag">🇰🇷</span><span class="pick-main"><b>국내 시장</b><small id="pick-KR">코스피 · 코스닥</small></span><span class="pick-wx" id="pickwx-KR"></span></button>
-      <button class="pick" data-m="US"><span class="flag">🇺🇸</span><span class="pick-main"><b>해외 시장</b><small id="pick-US">S&amp;P 500 · 나스닥 · 다우</small></span><span class="pick-wx" id="pickwx-US"></span></button>
-    </div>
   </div>
 
   <main id="app">
+    <!-- 모의투자 (가상 계좌) -->
+    <section id="view-wallet" class="view active">
+      <header class="wallet-head">
+        <div class="app-bar">
+          <span class="brand">💹 캐피 모의투자</span>
+          <button class="me-btn" data-go="me" aria-label="내 정보">👤 <span class="me-label">로그인</span></button>
+        </div>
+        <div class="sim-top">
+          <span class="sim-badge">🎮 모의투자 중</span>
+          <button class="sim-reset" id="reset-open">↻ 새로 시작</button>
+        </div>
+        <div class="sim-round" id="sim-round">가상 머니로 연습하는 계좌예요</div>
+        <div class="wallet-label">가상 계좌 총자산 <small id="w-live"></small></div>
+        <div class="wallet-total" id="w-total">-</div>
+        <div class="wallet-return" id="w-return">-</div>
+        <div class="wallet-sub">
+          <div><span>현금 (주문 가능)</span><b id="w-cash">-</b></div>
+          <div><span>주식 평가금액</span><b id="w-stock">-</b></div>
+          <div><span>매입금액</span><b id="w-invested">-</b></div>
+          <div><span>평가손익</span><b id="w-unreal">-</b></div>
+        </div>
+        <div class="wallet-bar" id="w-bar"><i id="w-bar-cash"></i><i id="w-bar-stock"></i></div>
+        <div class="wallet-foot"><span>■ 현금 <b id="w-cash-pct"></b></span><span>■ 주식 <b id="w-stock-pct"></b></span><span>실현손익 <b id="w-real">-</b></span></div>
+      </header>
+      <button class="find-card" id="find-btn">
+        <span class="rc-icon">🔍</span>
+        <span class="rc-main"><b>종목 찾아서 사 보기</b><small>삼성전자, 애플, TSLA… 이름이나 코드로 검색</small></span>
+        <span class="rc-go">›</span>
+      </button>
+      <button class="report-card" id="report-btn">
+        <span class="rc-icon">📅</span>
+        <span class="rc-main"><b>이번 주 투자 리포트</b><small>구름이가 내 매매 습관을 돌아봐 줘요</small></span>
+        <span class="rc-go">›</span>
+      </button>
+      <h2 class="section-title">보유 종목</h2>
+      <div id="holdings" class="list"></div>
+      <h2 class="section-title">매매 일지 <small>코치 구름이의 한마디</small></h2>
+      <div id="journal" class="list"></div>
+      <p class="fine">🎮 가상 머니로 하는 모의투자예요. 실제 돈이 오가지 않고, 투자 권유가 아니에요.</p>
+    </section>
     <!-- 오늘의 시장 (날씨로 보기) -->
-    <section id="view-weather" class="view active">
+    <section id="view-weather" class="view">
       <header class="sky" id="sky" data-weather="cloudy">
         <div class="sky-fx" aria-hidden="true"></div>
         <div class="sky-top">
-          <span class="brand">💹 캐피 모의투자</span>
+          <span class="brand" id="mkt-title">🇰🇷 국내 시세</span>
           <div class="right">
-            <div class="mkt" id="mkt">
-              <button data-m="KR" class="active">🇰🇷 국내</button>
-              <button data-m="US">🇺🇸 미국</button>
-            </div>
             <span class="updated" id="updated">불러오는 중…</span>
           </div>
         </div>
@@ -78,44 +108,27 @@
       </form>
     </section>
 
-    <!-- 모의투자 (가상 계좌) -->
-    <section id="view-wallet" class="view">
-      <header class="wallet-head">
-        <div class="sim-top">
-          <span class="sim-badge">🎮 모의투자 중</span>
-          <button class="sim-reset" id="reset-open">↻ 새로 시작</button>
-        </div>
-        <div class="sim-round" id="sim-round">가상 머니로 연습하는 계좌예요</div>
-        <div class="wallet-label">가상 계좌 총자산 <small id="w-live"></small></div>
-        <div class="wallet-total" id="w-total">-</div>
-        <div class="wallet-return" id="w-return">-</div>
-        <div class="wallet-sub">
-          <div><span>현금 (주문 가능)</span><b id="w-cash">-</b></div>
-          <div><span>주식 평가금액</span><b id="w-stock">-</b></div>
-          <div><span>매입금액</span><b id="w-invested">-</b></div>
-          <div><span>평가손익</span><b id="w-unreal">-</b></div>
-        </div>
-        <div class="wallet-bar" id="w-bar"><i id="w-bar-cash"></i><i id="w-bar-stock"></i></div>
-        <div class="wallet-foot"><span>■ 현금 <b id="w-cash-pct"></b></span><span>■ 주식 <b id="w-stock-pct"></b></span><span>실현손익 <b id="w-real">-</b></span></div>
+    <!-- 내 정보 (로그인·회원가입) -->
+    <section id="view-me" class="view">
+      <header class="me-head">
+        <h2>내 정보</h2>
+        <p>로그인하면 모의투자 기록이 내 계정에 저장돼요</p>
       </header>
-      <div class="login-card hidden" id="login-card"></div>
-      <button class="report-card" id="report-btn">
-        <span class="rc-icon">📅</span>
-        <span class="rc-main"><b>이번 주 투자 리포트</b><small>구름이가 내 매매 습관을 돌아봐 줘요</small></span>
-        <span class="rc-go">›</span>
-      </button>
-      <h2 class="section-title">보유 종목</h2>
-      <div id="holdings" class="list"></div>
-      <h2 class="section-title">매매 일지 <small>코치 구름이의 한마디</small></h2>
-      <div id="journal" class="list"></div>
+      <div class="login-card" id="login-card"></div>
+      <div class="me-list">
+        <button data-go="wallet">🎮 내 모의투자 보기<span>›</span></button>
+        <button id="me-reset">↻ 새 금액으로 다시 시작<span>›</span></button>
+      </div>
       <p class="fine">🎮 가상 머니로 하는 모의투자예요. 실제 돈이 오가지 않고, 투자 권유가 아니에요.</p>
     </section>
   </main>
 
   <nav class="tabbar">
-    <button class="tab active" data-view="weather"><span>🌤️</span>날씨</button>
+    <button class="tab active" data-view="wallet"><span>🎮</span>모의투자</button>
+    <button class="tab" data-view="weather" data-m="KR"><span>🇰🇷</span>국내 시세</button>
+    <button class="tab" data-view="weather" data-m="US"><span>🇺🇸</span>해외 시세</button>
     <button class="tab" data-view="chat"><span>💬</span>구름이</button>
-    <button class="tab" data-view="wallet"><span>🎮</span>모의투자</button>
+    <button class="tab" data-view="me"><span>👤</span><b class="me-tab-label">로그인</b></button>
   </nav>
 
   <!-- 업종 시트 -->
