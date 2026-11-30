@@ -1,4 +1,4 @@
-// 시장 날씨 — 화면 동작
+// 캐피 모의투자 — 화면 동작
 const $ = (s) => document.querySelector(s);
 const won = (n) => Math.round(n).toLocaleString("ko-KR");
 const sign = (n) => (n > 0 ? "+" : "") + n.toFixed(2);
