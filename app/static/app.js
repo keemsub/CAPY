@@ -8,7 +8,7 @@ const TONE_COLOR = {
   shower: "#7f93ad", rain: "#4f6280", storm: "#2b3449",
 };
 
-const state = { weathers: {}, market: "KR", portfolio: null, order: null, side: "buy", found: {}, range: "1y" };
+const state = { weathers: {}, market: "KR", portfolio: null, order: null, side: "buy", found: {}, range: "1d" };
 try { if (localStorage.getItem("mkt") === "US") state.market = "US"; } catch (e) {}
 const usd = (n) => "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const px = (q) => (q.currency === "USD" ? usd(q.price) : `${won(q.price)}원`);
@@ -269,43 +269,74 @@ function drawChart(h) {
   const pts = h.points;
   const box = $("#chart");
   if (pts.length < 2) { box.innerHTML = `<div class="msg">그래프 자료가 없어요</div>`; return; }
-  const W = 600, H = 180, pad = 10;
+  const today = h.range === "1d";
+  const q = state.order;
+  const W = 600, H = 180, pad = 12;
   const cs = pts.map((p) => p.c);
-  const lo = Math.min(...cs), hi = Math.max(...cs);
-  const x = (i) => (i / (pts.length - 1)) * W;
+  // 내 평균 단가 (미국 종목은 지금 환율로 달러 환산)
+  const mine = held(h.code);
+  const fxNow = q && q.currency === "USD" && q.price ? q.price_krw / q.price : 1;
+  const avg = mine ? mine.avg_price / fxNow : null;
+  const base = today && h.prev_close ? h.prev_close : cs[0];
+  const marks = [...cs, base, ...(avg ? [avg] : [])];
+  const lo = Math.min(...marks), hi = Math.max(...marks);
+  // 오늘 그래프는 장 시작~마감을 시간으로 나눠서, 아직 안 온 시간은 비워 둬요.
+  const ms = (t) => new Date(t.replace(" ", "T") + ":00+09:00").getTime();
+  const t0 = today && h.open ? ms(h.open) : 0, t1 = today && h.close ? ms(h.close) : 1;
+  const x = (i) => (today && h.open
+    ? Math.min(1, Math.max(0, (ms(pts[i].t) - t0) / (t1 - t0)))
+    : i / (pts.length - 1)) * W;
   const y = (c) => pad + (hi === lo ? 0.5 : (hi - c) / (hi - lo)) * (H - pad * 2);
   const line = pts.map((p, i) => `${x(i).toFixed(1)},${y(p.c).toFixed(1)}`).join(" ");
-  const first = cs[0], last = cs[cs.length - 1];
-  const chg = ((last / first) - 1) * 100;
-  const color = chg >= 0 ? "var(--up)" : "var(--down)";
+  const last = cs[cs.length - 1];
+  const chg = ((last / base) - 1) * 100;
+  const up = chg >= 0;
+  const color = up ? "var(--up)" : "var(--down)", hex = up ? "#ff5a60" : "#4b8bff";
   const fmt = (c) => (h.currency === "USD" ? usd(c) : `${won(c)}원`);
+  const when = (t) => (today ? t.slice(11) : t.replaceAll("-", "."));
+  const lastX = x(pts.length - 1);
+  const hline = (v, stroke, dash) => `<line x1="0" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="${stroke}" stroke-dasharray="${dash}" vector-effect="non-scaling-stroke"/>`;
   box.innerHTML = `
     <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
       <defs><linearGradient id="cg" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="${chg >= 0 ? "#ff5a60" : "#4b8bff"}" stop-opacity=".35"/>
-        <stop offset="1" stop-color="${chg >= 0 ? "#ff5a60" : "#4b8bff"}" stop-opacity="0"/></linearGradient></defs>
-      <polygon points="0,${H} ${line} ${W},${H}" fill="url(#cg)"/>
+        <stop offset="0" stop-color="${hex}" stop-opacity=".35"/>
+        <stop offset="1" stop-color="${hex}" stop-opacity="0"/></linearGradient></defs>
+      ${today && h.prev_close ? hline(h.prev_close, "var(--sub)", "2 4") : ""}
+      ${avg ? hline(avg, "#ffb020", "6 4") : ""}
+      <polygon points="${x(0)},${H} ${line} ${lastX},${H}" fill="url(#cg)"/>
       <polyline points="${line}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
       <line id="cx" x1="0" x2="0" y1="0" y2="${H}" stroke="var(--sub)" stroke-dasharray="3 3" vector-effect="non-scaling-stroke" visibility="hidden"/>
     </svg>
     <span class="lbl" style="top:0">${fmt(hi)}</span>
     <span class="lbl" style="bottom:0">${fmt(lo)}</span>
+    ${avg ? `<span class="lbl avg" style="top:${(y(avg) / H) * 100}%">내 평단 ${fmt(avg)}</span>` : ""}
+    ${today ? `<div class="live" style="left:${(lastX / W) * 100}%;top:${(y(last) / H) * 100}%;--c:${hex}"></div>` : ""}
     <div class="dot hidden"></div><div class="tip hidden"></div>`;
   const src = h.source === "demo" ? " · 연습용 그래프" : "";
-  $("#chart-foot").innerHTML = `<span>${pts[0].t.replaceAll("-", ".")} ~ 지금${src}</span>
-    <span>${h.label} <b class="${tone(chg)}">${sign(chg)}%</b></span>`;
+  const range = today
+    ? `${h.open ? h.open.slice(11) : when(pts[0].t)} 장 시작 ~ ${when(pts[pts.length - 1].t)}`
+    : `${when(pts[0].t)} ~ 지금`;
+  let foot = `<span>${range}${src}</span><span>${today ? "전일 대비" : h.label} <b class="${tone(chg)}">${sign(chg)}%</b></span>`;
+  if (avg) {
+    const my = ((last / avg) - 1) * 100;
+    foot += `<span class="avg-note">— 내 평단 ${fmt(avg)}${q?.currency === "USD" ? " (지금 환율로 환산)" : ""} · 지금 가격은 평단보다 <b class="${tone(my)}">${sign(my)}%</b></span>`;
+  }
+  if (today) foot += `<span class="avg-note">··· 전일 종가 ${fmt(h.prev_close || base)}${today && h.source !== "demo" ? " · 1분마다 새로 그려요" : ""}</span>`;
+  $("#chart-foot").innerHTML = foot;
 
-  // 손가락이나 마우스를 올리면 그날 가격을 보여줘요.
+  // 손가락이나 마우스를 올리면 그 시점 가격을 보여줘요.
   const svg = box.querySelector("svg"), dot = box.querySelector(".dot"), tip = box.querySelector(".tip");
   const cx = box.querySelector("#cx");
   const show = (ev) => {
     const r = svg.getBoundingClientRect();
-    const i = Math.round(Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)) * (pts.length - 1));
+    const fx = Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)) * W;
+    let i = 0;
+    for (let k = 1; k < pts.length; k++) if (Math.abs(x(k) - fx) < Math.abs(x(i) - fx)) i = k;
     const p = pts[i];
     const left = (x(i) / W) * r.width, top = (y(p.c) / H) * r.height;
     dot.style.left = `${left}px`; dot.style.top = `${top}px`;
     tip.style.left = `${Math.min(r.width - 60, Math.max(60, left))}px`;
-    tip.textContent = `${p.t.replaceAll("-", ".")} · ${fmt(p.c)}`;
+    tip.textContent = `${when(p.t)} · ${fmt(p.c)}`;
     cx.setAttribute("x1", x(i)); cx.setAttribute("x2", x(i)); cx.setAttribute("visibility", "visible");
     dot.classList.remove("hidden"); tip.classList.remove("hidden");
   };

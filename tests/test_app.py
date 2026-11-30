@@ -558,3 +558,51 @@ def test_history_parsers_and_fallback():
     h = History(httpx.Client(transport=httpx.MockTransport(handler)))
     r = h.get("AAPL", "1m")
     assert r["source"] == "yahoo" and r["points"][-1]["c"] == 129.0  # 야후로 대체
+
+
+def test_intraday_demo_and_session(client):
+    r = client.get("/api/history/005930", params={"range": "1d"}).json()
+    assert r["label"] == "오늘" and r["source"] == "demo"
+    pts = r["points"]
+    assert len(pts) >= 2 and r["open"].endswith("09:00") and r["close"].endswith("15:30")
+    assert all(r["open"] <= p["t"] for p in pts)
+    w = client.get("/api/weather?m=KR").json()
+    now = next(q for s in w["sectors"] for q in s["stocks"] if q["code"] == "005930")
+    assert pts[-1]["c"] == now["price"]
+    assert r["prev_close"] == round(now["price"] - now["change"], 4)
+    us = client.get("/api/history/AAPL", params={"range": "1d"}).json()
+    assert us["open"][11:] in ("22:30", "23:30")  # 서머타임 여부에 따라
+
+
+def test_session_window_and_intraday_parsers():
+    from datetime import datetime
+
+    from app.history import (
+        KST,
+        last_session,
+        parse_fchart_minute,
+        session_window,
+    )
+
+    # 토요일 오전이면 금요일 장
+    sat = datetime(2026, 11, 28, 10, 0, tzinfo=KST)
+    start, end = session_window("KR", sat)
+    assert (
+        start.isoformat()[:16] == "2026-11-27T09:00" and end.isoformat()[:16] == "2026-11-27T15:30"
+    )
+    # 한국 월요일 오전 2시 = 미국 일요일 → 지난 금요일 미국 장 (한국 시각 토요일 새벽까지)
+    start, end = session_window("US", datetime(2026, 11, 30, 2, 0, tzinfo=KST))
+    assert (
+        start.isoformat()[:16] == "2026-11-27T23:30" and end.isoformat()[:16] == "2026-11-28T06:00"
+    )
+    # 장중이면 끝 = 지금
+    _, end = session_window("KR", datetime(2026, 11, 30, 10, 5, tzinfo=KST))
+    assert end.isoformat()[:16] == "2026-11-30T10:05"
+
+    xml = (
+        '<item data="202611270901|null|null|null|79600|10" />'
+        '<item data="202611300900|null|null|null|80000|10" />'
+        '<item data="202611300901|null|null|null|80100|10" />'
+    )
+    pts = last_session(parse_fchart_minute(xml))
+    assert pts == [("2026-11-30 09:00", 80000.0), ("2026-11-30 09:01", 80100.0)]

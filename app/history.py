@@ -13,6 +13,8 @@ import re
 import time
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
+from datetime import time as dtime
+from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -22,12 +24,19 @@ log = logging.getLogger(__name__)
 
 # 기간: (화면 이름, 며칠, 봉 단위)
 RANGES: dict[str, tuple[str, int, str]] = {
+    "1d": ("오늘", 4, "minute"),  # 오늘(가장 최근) 장, 분 단위
     "1m": ("1개월", 31, "day"),
     "3m": ("3개월", 92, "day"),
     "1y": ("1년", 366, "day"),
     "5y": ("5년", 365 * 5 + 2, "week"),
 }
-Point = tuple[str, float]  # ("2024-01-02", 종가)
+Point = tuple[str, float]  # ("2024-01-02", 종가) / 오늘 그래프는 ("2024-01-02 09:05", 가격)
+
+# 장 시간 (그 나라 시각). 미국은 서머타임을 zoneinfo가 알아서 계산해요.
+SESSIONS = {
+    "KR": (ZoneInfo("Asia/Seoul"), dtime(9, 0), dtime(15, 30)),
+    "US": (ZoneInfo("America/New_York"), dtime(9, 30), dtime(16, 0)),
+}
 
 
 def _iso(yyyymmdd: str) -> str:
@@ -43,6 +52,45 @@ def parse_fchart(xml: str) -> list[Point]:
         if len(parts) >= 5 and _num(parts[4]) > 0:
             out.append((_iso(parts[0]), _num(parts[4])))
     return out
+
+
+def parse_fchart_minute(xml: str) -> list[Point]:
+    """fchart 분봉: <item data="202401020901|null|null|null|79600|1714" />"""
+    out = []
+    for row in re.findall(r'data="([^"]+)"', xml):
+        parts = row.split("|")
+        stamp = re.sub(r"\D", "", parts[0])
+        if len(parts) >= 5 and len(stamp) >= 12 and _num(parts[4]) > 0:
+            t = f"{stamp[:4]}-{stamp[4:6]}-{stamp[6:8]} {stamp[8:10]}:{stamp[10:12]}"
+            out.append((t, _num(parts[4])))
+    return out
+
+
+def parse_yahoo_intraday(payload: dict) -> list[Point]:
+    res = payload["chart"]["result"][0]
+    closes = res["indicators"]["quote"][0]["close"]
+    out = []
+    for ts, c in zip(res.get("timestamp") or [], closes, strict=False):
+        if c:
+            out.append((datetime.fromtimestamp(ts, KST).strftime("%Y-%m-%d %H:%M"), float(c)))
+    return out
+
+
+def last_session(points: list[Point]) -> list[Point]:
+    """분봉에서 가장 최근 장 하나만 (3시간 넘게 비면 다른 장으로 봐요)."""
+    pts = sorted(points)
+    if not pts:
+        return pts
+    start = 0
+    for i in range(1, len(pts)):
+        gap = _dt(pts[i][0]) - _dt(pts[i - 1][0])
+        if gap > timedelta(hours=3):
+            start = i
+    return pts[start:]
+
+
+def _dt(t: str) -> datetime:
+    return datetime.strptime(t, "%Y-%m-%d %H:%M").replace(tzinfo=KST)
 
 
 def parse_naver_chart(payload: object) -> list[Point]:
@@ -141,13 +189,15 @@ class History:
         if rng not in RANGES:
             rng = "1y"
         key = (code, rng)
+        ttl = 60 if rng == "1d" else self.CACHE_SECONDS  # 오늘 그래프는 1분마다 새로
         hit = self._cache.get(key)
-        if hit and time.monotonic() - hit[0] < self.CACHE_SECONDS:
+        if hit and time.monotonic() - hit[0] < ttl:
             source, points = hit[1], hit[2]
         else:
-            source, points = self._fetch(code, rng, live)
+            fetch = self._fetch_intraday if rng == "1d" else self._fetch
+            source, points = fetch(code, rng, live)
             self._cache[key] = (time.monotonic(), source, points)
-        points = with_live(points, live)
+        points = live_intraday(points, live) if rng == "1d" else with_live(points, live)
         return {
             "code": code,
             "range": rng,
@@ -155,7 +205,41 @@ class History:
             "source": source,
             "currency": "USD" if SECTOR_OF[code].market == "US" else "KRW",
             "points": [{"t": t, "c": c} for t, c in points],
+            # 전일 종가: 오늘 그래프의 기준선
+            "prev_close": round(live.price - live.change, 4) if live else None,
+            **(session_of(code, points) if rng == "1d" else {}),
         }
+
+    def _fetch_intraday(self, code: str, rng: str, live: Quote | None) -> tuple[str, list[Point]]:
+        if self.enabled:
+            if SECTOR_OF[code].market == "KR":
+                sources = [("naver", self._fchart_minute)]
+            else:
+                sources = [("yahoo", self._yahoo_intraday)]
+            for name, fn in sources:
+                try:
+                    pts = last_session(fn(code))
+                    if len(pts) >= 2:
+                        return name, pts
+                except Exception as e:
+                    log.info("오늘 시세 %s %s 실패: %s", name, code, e)
+        return "demo", demo_intraday(code, live)
+
+    def _fchart_minute(self, code: str) -> list[Point]:
+        r = self.client.get(
+            "https://fchart.stock.naver.com/sise.nhn",
+            params={"symbol": code, "timeframe": "minute", "count": 420, "requestType": 0},
+        )
+        r.raise_for_status()
+        return parse_fchart_minute(r.text)
+
+    def _yahoo_intraday(self, code: str) -> list[Point]:
+        r = self.client.get(
+            f"https://query1.finance.yahoo.com/v8/finance/chart/{code}",
+            params={"range": "1d", "interval": "2m"},
+        )
+        r.raise_for_status()
+        return parse_yahoo_intraday(r.json())
 
     def _fetch(self, code: str, rng: str, live: Quote | None) -> tuple[str, list[Point]]:
         if self.enabled:
@@ -202,3 +286,63 @@ def demo_history(code: str, rng: str, end_price: float | None) -> list[Point]:
             continue
         pts.append((d.isoformat(), round(end * math.exp(walk[back] - walk[0]), 2)))
     return pts
+
+
+def session_window(market: str, now: datetime | None = None) -> tuple[datetime, datetime]:
+    """가장 최근 장의 (시작, 끝) — 지금 장중이면 끝은 지금. 한국 시각으로 돌려줘요."""
+    tz, open_t, close_t = SESSIONS[market]
+    local = (now or datetime.now(KST)).astimezone(tz)
+    day = local.date()
+    while True:
+        start = datetime.combine(day, open_t, tz)
+        if day.weekday() < 5 and start <= local:
+            end = min(local, datetime.combine(day, close_t, tz))
+            return start.astimezone(KST), end.astimezone(KST)
+        day -= timedelta(days=1)
+
+
+def live_intraday(points: list[Point], live: Quote | None) -> list[Point]:
+    """장중이면 그래프 끝에 지금 가격을 붙여요 (1분마다 한 칸씩 자라요)."""
+    if not points or not live or live.price <= 0:
+        return points
+    now = datetime.now(KST)
+    last = _dt(points[-1][0])
+    if now - last > timedelta(minutes=20):  # 장이 끝났으면 그대로
+        return points
+    stamp = now.strftime("%Y-%m-%d %H:%M")
+    if stamp == points[-1][0]:
+        return [*points[:-1], (stamp, live.price)]
+    return [*points, (stamp, live.price)]
+
+
+def demo_intraday(code: str, live: Quote | None, now: datetime | None = None) -> list[Point]:
+    """연습용 오늘 그래프: 전일 종가에서 출발해 지금 가격에 닿는 5분 간격 선."""
+    from app.market import STOCKS
+
+    start, end = session_window(SECTOR_OF[code].market, now)
+    price = live.price if live else STOCKS[code].base_price
+    prev = price - live.change if live else price
+    steps = max(1, int((end - start).total_seconds() // 300))
+    rnd = DemoQuotes._rng("intraday", code, start.date().isoformat())
+    walk = [0.0]
+    for _ in range(steps):
+        walk.append(walk[-1] + rnd.gauss(0, 0.002))
+    pts = []
+    for i in range(steps + 1):
+        frac = i / steps
+        drift = walk[i] - walk[-1] * frac  # 끝이 정확히 지금 가격이 되게
+        value = (prev + (price - prev) * frac) * math.exp(drift)
+        t = (start + timedelta(minutes=5 * i)).strftime("%Y-%m-%d %H:%M")
+        pts.append((t, round(value, 2)))
+    return pts
+
+
+def session_of(code: str, points: list[Point]) -> dict:
+    """오늘 그래프의 가로축: 장 시작 ~ 장 마감 (한국 시각)."""
+    if not points:
+        return {}
+    tz, open_t, close_t = SESSIONS[SECTOR_OF[code].market]
+    start, _ = session_window(SECTOR_OF[code].market, _dt(points[0][0]) + timedelta(minutes=1))
+    length = datetime.combine(date.today(), close_t) - datetime.combine(date.today(), open_t)
+    fmt = "%Y-%m-%d %H:%M"
+    return {"open": start.strftime(fmt), "close": (start + length).strftime(fmt)}
