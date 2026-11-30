@@ -38,8 +38,22 @@ class Settings(BaseSettings):
     # 데이터베이스 주소. 비우면 내 컴퓨터의 market_weather.db 파일(SQLite)을 써요.
     database_url: str = "sqlite:///./market_weather.db"
 
+    # ---- 카카오·구글 로그인 (선택, 비우면 로그인 버튼이 안 보여요) ----
+    kakao_client_id: str = ""  # 카카오 REST API 키
+    kakao_client_secret: str = ""
+    google_client_id: str = ""
+    google_client_secret: str = ""
+
     # 처음 받는 가상 투자금 (원)
     starting_cash: int = 10_000_000
+
+    def login_providers(self) -> list[str]:
+        providers = []
+        if self.kakao_client_id:
+            providers.append("kakao")
+        if self.google_client_id and self.google_client_secret:
+            providers.append("google")
+        return providers
 
 
 @lru_cache

@@ -668,10 +668,77 @@ $("#report-btn").addEventListener("click", async () => {
   }
 });
 
+// ---------- 카카오·구글 로그인 ----------
+const PROVIDER = { kakao: "카카오", google: "구글" };
+const KAKAO_ICON = `<span class="lg">💬</span>`;
+const GOOGLE_ICON = `<svg class="lg" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9 3.5l6.7-6.7C35.6 2.4 30.2 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.8 6C12.4 13.7 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17.5z"/><path fill="#FBBC05" d="M10.5 28.7c-.5-1.4-.8-3-.8-4.7s.3-3.2.8-4.7l-7.8-6C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.8-6z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.8 2.3-8.4 2.3-6.3 0-11.6-4.2-13.5-9.9l-7.8 6C6.6 42.6 14.6 48 24 48z"/></svg>`;
+
+async function loadMe() {
+  try {
+    state.me = await api("/api/me");
+  } catch (e) {
+    return;
+  }
+  renderLogin();
+}
+
+function renderLogin() {
+  const card = $("#login-card");
+  const me = state.me;
+  if (!me || (!me.user && !me.providers.length)) { card.classList.add("hidden"); return; }
+  card.classList.remove("hidden");
+  if (me.user) {
+    card.className = "login-card me";
+    card.innerHTML = `
+      <div class="face">${me.user.provider === "kakao" ? "💬" : "🔵"}</div>
+      <div class="who"><b>${escapeHtml(me.user.nickname || "회원")}님의 모의투자</b>
+        <small>${PROVIDER[me.user.provider] || ""} 계정으로 로그인 · 기록이 계정에 저장돼요</small></div>
+      <div class="lc-links"><button id="logout-btn">로그아웃</button><button id="leave-btn">회원 탈퇴</button></div>`;
+    return;
+  }
+  card.className = "login-card";
+  card.innerHTML = `
+    <div class="lc-title">🔐 간편 가입하고 기록 지키기</div>
+    <div class="lc-sub">지금 기록은 이 기기에만 있어요. 가입하면 지금까지의 모의투자를 그대로 이어서, 다른 기기에서도 볼 수 있어요.</div>
+    <div class="login-btns">
+      ${me.providers.includes("kakao") ? `<a class="login-btn kakao" href="/auth/kakao/login">${KAKAO_ICON}카카오로 시작하기</a>` : ""}
+      ${me.providers.includes("google") ? `<a class="login-btn google" href="/auth/google/login">${GOOGLE_ICON}구글로 시작하기</a>` : ""}
+    </div>`;
+}
+
+$("#login-card").addEventListener("click", async (e) => {
+  if (e.target.id === "logout-btn") {
+    await api("/auth/logout", { method: "POST" });
+    location.href = "/";
+  }
+  if (e.target.id === "leave-btn") {
+    if (!confirm("탈퇴하면 회원 정보와 모의투자 기록이 바로 모두 지워져요. 탈퇴할까요?")) return;
+    await api("/api/me", { method: "DELETE" });
+    location.href = "/";
+  }
+});
+
+// 로그인하고 돌아왔을 때: 바로 모의투자 탭을 보여주고 인사해요.
+function afterLogin() {
+  const flag = new URLSearchParams(location.search).get("login");
+  if (!flag) return;
+  history.replaceState(null, "", "/");
+  setTimeout(() => {
+    document.querySelector('.tab[data-view="wallet"]').click();
+    const name = state.me?.user?.nickname;
+    const text = flag === "fail"
+      ? "로그인을 못 했어요. 잠시 뒤 다시 시도해 주세요."
+      : flag === "new"
+        ? `${name ? name + "님, " : ""}가입을 환영해요! 지금까지의 모의투자가 내 계정에 저장됐어요 🌱`
+        : `${name ? name + "님, " : ""}다시 오셨네요! 내 계정의 모의투자로 돌아왔어요.`;
+    showCoach({ text, source: "" });
+  }, 200);
+}
+
 // ---------- 첫 화면: 로딩 → 국내/해외 고르기 ----------
 async function boot() {
   const t0 = Date.now();
-  await Promise.all([loadWeather("KR"), loadWeather("US"), loadPortfolio()]);
+  await Promise.all([loadWeather("KR"), loadWeather("US"), loadPortfolio(), loadMe()]);
   const wait = 1500 - (Date.now() - t0);
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   for (const m of ["KR", "US"]) {
@@ -680,6 +747,13 @@ async function boot() {
       $(`#pick-${m}`).textContent = `${i.name} ${i.weather.label} · ${sign(i.change_pct)}%`;
       $(`#pickwx-${m}`).textContent = i.weather.emoji;
     }
+  }
+  if (new URLSearchParams(location.search).has("login")) {
+    // 로그인하고 돌아왔으면 고르기 화면 없이 바로
+    setMarket(state.market);
+    $("#splash").remove();
+    afterLogin();
+    return;
   }
   $("#splash-load").classList.add("hidden");
   $("#splash-pick").classList.remove("hidden");

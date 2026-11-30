@@ -8,7 +8,16 @@ from collections.abc import Iterator
 from datetime import UTC, datetime
 from functools import lru_cache
 
-from sqlalchemy import BigInteger, ForeignKey, String, Text, create_engine, inspect, text
+from sqlalchemy import (
+    BigInteger,
+    ForeignKey,
+    String,
+    Text,
+    UniqueConstraint,
+    create_engine,
+    inspect,
+    text,
+)
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
@@ -32,6 +41,20 @@ class Account(Base):
     # 이번 모의투자를 시작한 금액과 시각 (새로 시작할 때마다 바뀌어요)
     start_cash: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     started_at: Mapped[datetime | None] = mapped_column(nullable=True)
+
+
+class User(Base):
+    """카카오·구글로 가입한 회원. 모의투자 계좌(Account) 하나와 이어져 있어요."""
+
+    __tablename__ = "users"
+    __table_args__ = (UniqueConstraint("provider", "provider_user_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    provider: Mapped[str] = mapped_column(String(20))  # kakao / google
+    provider_user_id: Mapped[str] = mapped_column(String(100))
+    nickname: Mapped[str] = mapped_column(String(100), default="")
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(default=_now)
 
 
 class Trade(Base):
